@@ -6,11 +6,8 @@ import { IconLink } from "@/components/ui/icon-link";
 
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useState } from "react";
 import type { ReactNode } from "react";
-import { createClient } from "@/lib/supabase/client";
-import { setPocketAccount } from "@/lib/pocket-storage";
-import { hasSupabaseAuthConfig } from "@/lib/supabase/config";
 import { CalendarDays, ChartNoAxesCombined, House, NotebookPen, Plus, UserRound } from "lucide-react";
 
 import { ExpensesPreview } from "@/components/pages/expenses-page";
@@ -61,15 +58,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const pocket = usePocket();
   const [planOpen, setPlanOpen] = useState(false);
-  const [signedIn, setSignedIn] = useState<boolean | null>(hasSupabaseAuthConfig ? null : false);
-  useEffect(() => {
-    if (!hasSupabaseAuthConfig) return;
-    const { data: { subscription } } = createClient().auth.onAuthStateChange((_event, session) => {
-      setPocketAccount(session?.user.id ?? null);
-      setSignedIn(Boolean(session));
-    });
-    return () => subscription.unsubscribe();
-  }, []);
+  const signedIn = pocket.authState === "signed-in";
+  const checkingAuth = pocket.authState === "checking";
 
   const showAdd = pathname !== "/budget" && pathname !== "/calendar" && pathname !== "/finance" && pathname !== "/account";
   return <div className="mx-auto flex min-h-dvh w-full max-w-page flex-col border-x border-black-010 bg-white">
@@ -80,10 +70,12 @@ export function AppShell({ children }: { children: ReactNode }) {
         : pathname === "/expenses" ? <Suspense fallback={<ModeButtons />}><ExpenseModeButtons /></Suspense> : null}
     </header>
     <main id="main-content" className="flex flex-1 flex-col px-6 pt-6 pb-footer">
-      {pathname === "/account" || signedIn ? children
-        : pathname === "/" ? <HomePage masked checkingAuth={signedIn === null} />
-        : pathname === "/expenses" ? <ExpensesPreview checking={signedIn === null} />
-        : <SignedOutPage key={pathname} pathname={pathname} checking={signedIn === null} />}
+      {pocket.authState === "error" && <div role="alert" className="mb-5 flex flex-col gap-3 rounded-xl bg-black-002 p-4 text-sm"><p>로그인 상태를 확인하지 못했어요. 다시 시도해주세요.</p><PillButton className="self-start" onClick={pocket.retryAuth}>로그인 다시 확인</PillButton></div>}
+      {signedIn && !pocket.ready && pocket.storage === "error" ? <div role="alert" className="flex flex-col gap-3 rounded-xl bg-black-002 p-4 text-sm"><p>내 기록을 불러오지 못했어요.</p><PillButton className="self-start" onClick={() => { void pocket.retryCloud(); }}>다시 불러오기</PillButton></div>
+        : pathname === "/account" || signedIn ? children
+        : pathname === "/" ? <HomePage masked checkingAuth={checkingAuth} />
+        : pathname === "/expenses" ? <ExpensesPreview checking={checkingAuth} />
+        : <SignedOutPage key={pathname} pathname={pathname} checking={checkingAuth} />}
     </main>
     {signedIn && showAdd && <div className="fixed inset-x-0 bottom-20 z-40 mx-auto flex w-full max-w-page justify-end px-6"><RecordAddMenu side="top" onExpense={() => pocket.openEditor()} onPlan={() => setPlanOpen(true)} trigger={<PillButton id="add-expense" aria-label="지출·약속 추가" title="지출·약속 추가" size="icon" className="rounded-full px-3 py-3 shadow-lg" disabled={!pocket.ready}><IconContainer size="slg"><Plus /></IconContainer></PillButton>} /></div>}
     <footer className="fixed inset-x-0 bottom-0 mx-auto flex w-full max-w-page flex-col gap-2 border-t border-black-010 bg-white px-6 pt-0 pb-0">

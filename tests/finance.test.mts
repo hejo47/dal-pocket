@@ -707,3 +707,19 @@ test("이미 기록한 저축으로 납입 완료하면 날짜·금액·메모�
   assert.throws(() => completeFixedSaving(finance, "fixed", "2026-11", { date: "2026-12-01", amount: 100000 }));
   assert.throws(() => completeFixedSaving(finance, "fixed", "2026-11", { date: "2026-11-19", amount: 100000, savingsId: "missing" }));
 });
+
+
+test("다음 달 예산을 미리 볼 때 아직 오지 않은 주의 미사용액을 이월하지 않는다", () => {
+  const value = data();
+  value.finance!.months["2026-12"] = { budget: 310000, groceries: 15000 };
+  const period = getPeriod("weekly", 1, "2026-12-21");
+  const preview = financeSummary(value, period, "2026-11-30");
+  assert.equal(preview.budget, allocatedBudget(value, period));
+  assert.equal(preview.carriedIn, 0);
+  assert.equal(preview.carried, 0);
+  assert.equal(foodBudgetSummary(value, period, "2026-11-30").budget, 15000);
+  assert.equal(foodBudgetSummary(value, period, "2026-11-30").nextPeriod, null);
+  assert.equal(dailySpendingAllowance(value, "2026-12-21", "2026-11-30").available, 10000);
+  assert.deepEqual(financeSummary(value, getPeriod("weekly", 1, "2026-11-02"), "2026-11-30"), financeSummary(value, getPeriod("weekly", 1, "2026-11-02")));
+  assert.deepEqual(foodBudgetSummary(value, getPeriod("weekly", 1, "2026-11-02"), "2026-11-30"), foodBudgetSummary(value, getPeriod("weekly", 1, "2026-11-02")));
+});

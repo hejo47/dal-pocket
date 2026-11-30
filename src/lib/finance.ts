@@ -204,7 +204,7 @@ export function allocatedBudget(data: PocketData, period: Period) {
   if (period.mode === "monthly") return total;
   return Math.floor(total * Number(period.end.slice(8)) / days) - Math.floor(total * (Number(period.start.slice(8)) - 1) / days);
 }
-export function foodBudgetSummary(data: PocketData, period: Period) {
+export function foodBudgetSummary(data: PocketData, period: Period, asOf?: string) {
   const month = period.start.slice(0, 7);
   const rate = monthSettings(data, month).groceries;
   const finance = financeOf(data);
@@ -214,7 +214,7 @@ export function foodBudgetSummary(data: PocketData, period: Period) {
   // Carry only the food envelope's actual remainder. The shared pool's
   // unspent general allowance must never become a food carryover.
   function calculate(scope: Period, foodCarry: number) {
-    const total = financeSummary(data, scope);
+    const total = financeSummary(data, scope, asOf && period.start > asOf ? asOf : undefined);
     const totalBase = allocatedBudget(data, scope);
     const foodBase = allocation(scope.start, scope.end);
     const ownDebt = Math.max(0, -foodCarry);
@@ -229,7 +229,7 @@ export function foodBudgetSummary(data: PocketData, period: Period) {
     return { budget, spent, balance: signedBudget - spent, total, ownDebt, ownCarry, proportionalCut };
   }
   let carry = 0;
-  if (period.mode === "weekly") {
+  if (period.mode === "weekly" && (!asOf || period.start <= asOf)) {
     let cursor = month + "-01";
     while (cursor < period.start) {
       const previous = getPeriod("weekly", data.weekStartsOn, cursor);
@@ -244,7 +244,7 @@ export function foodBudgetSummary(data: PocketData, period: Period) {
   const borrowed = Math.max(0, spent - budget);
   const remaining = budget - spent;
   const nextDate = offsetDate(period.end, 1);
-  const nextPeriod = nextDate.slice(0, 7) === month && period.mode === "weekly" ? getPeriod("weekly", data.weekStartsOn, nextDate) : null;
+  const nextPeriod = nextDate.slice(0, 7) === month && period.mode === "weekly" && (!asOf || period.start <= asOf) ? getPeriod("weekly", data.weekStartsOn, nextDate) : null;
   const nextBase = nextPeriod ? allocation(nextPeriod.start, nextPeriod.end) : null;
   const nextBudget = nextPeriod ? calculate(nextPeriod, current.balance).budget : null;
   const nextAdjustment = nextBudget !== null ? nextBudget - nextBase! : 0;
@@ -253,7 +253,7 @@ export function foodBudgetSummary(data: PocketData, period: Period) {
     nextFoodCarry: Math.max(0, current.balance), nextFoodDebt: Math.max(0, -current.balance),
     generalBudget: total.budget - budget, generalRemaining: total.remaining - remaining };
 }
-export function financeSummary(data: PocketData, period: Period) {
+export function financeSummary(data: PocketData, period: Period, asOf?: string) {
   const month = period.start.slice(0, 7);
   const total = monthSettings(data, month).budget;
   const priorSpent = sumExpenses(data.expenses.filter((expense) => expense.date >= `${month}-01` && expense.date < period.start));
@@ -264,8 +264,9 @@ export function financeSummary(data: PocketData, period: Period) {
     const spentBefore = sumExpenses(data.expenses.filter((expense) => expense.date.slice(0,7) === previousMonth));
     priorDebt = Math.max(0, priorDebt + spentBefore + fixedTotal(data, previousMonth + "-01", getPeriod("monthly", 1, previousMonth + "-01").end, true) - setting.budget);
   }
-  const carried = period.mode === "weekly" ? Math.max(0, priorDebt + priorSpent + priorFixed - priorAllocation) : priorDebt;
-  const carriedIn = period.mode === "weekly" ? Math.max(0, priorAllocation - priorDebt - priorSpent - priorFixed) : 0;
+  const future = Boolean(asOf && period.start > asOf);
+  const carried = future ? 0 : period.mode === "weekly" ? Math.max(0, priorDebt + priorSpent + priorFixed - priorAllocation) : priorDebt;
+  const carriedIn = !future && period.mode === "weekly" ? Math.max(0, priorAllocation - priorDebt - priorSpent - priorFixed) : 0;
   const budget = Math.max(0, allocatedBudget(data, period) + carriedIn - carried);
   const regularSpent = sumExpenses(data.expenses.filter((expense) => expense.date >= period.start && expense.date <= period.end));
   const fixedSpent = fixedTotal(data, period.start, period.end);
@@ -274,23 +275,23 @@ export function financeSummary(data: PocketData, period: Period) {
   const reserved = financeOf(data).plans.filter((plan) => plan.date >= period.start && plan.date <= period.end && !planSummary(data, plan, period.end).completed).reduce((sum, plan) => sum + plan.amount, 0);
   return { carriedIn, regularSpent, fixedSpent, budget, spent, remaining, carried, reserved, usedPercent: budget ? Math.round(spent / budget * 100) : spent ? 100 : 0, dailyAvailable: Math.max(0, Math.floor((remaining - reserved) / period.remainingDays)), dailyAverage: Math.floor(spent / period.elapsedDays) };
 }
-export function dailySpendingAllowance(data: PocketData, date: string) {
+export function dailySpendingAllowance(data: PocketData, date: string, asOf?: string) {
   const week = getPeriod("weekly", data.weekStartsOn, date);
-  const { budget } = financeSummary(data, week);
+  const { budget } = financeSummary(data, week, asOf);
   const spent = sumExpenses(data.expenses.filter((expense) => expense.date >= week.start && expense.date <= date));
   const fixed = fixedTotal(data, week.start, date, true);
   const reserved = financeOf(data).plans
     .filter((plan) => plan.date >= date && plan.date <= week.end && !planSummary(data, plan, date).completed)
     .reduce((sum, plan) => sum + plan.amount, 0);
   const remaining = budget - spent - fixed;
-  const daily = dailyBudgetStatus(data, date);
+  const daily = dailyBudgetStatus(data, date, asOf);
   const available = Math.max(0, daily.allowance - daily.spent);
   return { available, remaining, reserved, days: week.remainingDays };
 }
 
-export function dailyBudgetStatus(data: PocketData, date: string) {
+export function dailyBudgetStatus(data: PocketData, date: string, asOf?: string) {
   const week = getPeriod("weekly", data.weekStartsOn, date);
-  const { budget } = financeSummary(data, week);
+  const { budget } = financeSummary(data, week, asOf);
   const spentBefore = sumExpenses(data.expenses.filter((expense) => expense.date >= week.start && expense.date < date))
     + fixedTotal(data, week.start, offsetDate(date, -1), true);
   // Establish the allowance before this day's expenses complete their plans.

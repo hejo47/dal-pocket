@@ -1,13 +1,16 @@
 "use client";
 
-import { createContext, useCallback, useContext, useRef, useState, useSyncExternalStore } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
 
 import { CATEGORIES, getPeriod, getPeriodExpenses, todayInSeoul } from "@/lib/pocket";
 import { financeOf, financeSummary, linkPlanExpenses } from "@/lib/finance";
 import type { Finance, Payment } from "@/lib/finance";
 import type { BudgetMode, Category, Expense, FontPreferences, PocketData } from "@/lib/pocket";
-import { getServerSnapshot, getSnapshot, loadServerCopy, retryCloud, subscribe, updatePocket as updateStoredPocket } from "@/lib/pocket-storage";
+import { getServerSnapshot, getSnapshot, loadServerCopy, retryCloud, subscribe, setPocketAccount, updatePocket as updateStoredPocket } from "@/lib/pocket-storage";
+import { createClient } from "@/lib/supabase/client";
+import { hasSupabaseAuthConfig } from "@/lib/supabase/config";
+import { startPocketAuth } from "@/lib/pocket-auth";
 
 export type ExpenseDraft = { amount: string; category: Category; date: string; memo: string; payment?: Payment; splitInput?: string };
 type EditorState = { open: boolean; expenseId: string | null; draft: ExpenseDraft };
@@ -153,17 +156,29 @@ function usePocketController(snapshot: ReturnType<typeof getSnapshot>) {
     updateDraft, saveExpense, deleteExpense, restoreEditorFocus, startOwnRecords, saveFonts };
 }
 
-type PocketContextValue = ReturnType<typeof usePocketController>;
+type AuthState = "checking" | "signed-in" | "signed-out" | "error";
+type PocketContextValue = ReturnType<typeof usePocketController> & { authState: AuthState; retryAuth: () => void };
 const PocketContext = createContext<PocketContextValue | null>(null);
 
 export function PocketProvider({ children }: { children: ReactNode }) {
+  const [authState, setAuthState] = useState<AuthState>(hasSupabaseAuthConfig ? "checking" : "signed-out");
+  const auth = useRef<ReturnType<typeof startPocketAuth> | null>(null);
+  useEffect(() => {
+    if (!hasSupabaseAuthConfig) return;
+    auth.current = startPocketAuth(createClient().auth, (account) => {
+      setPocketAccount(account);
+      setAuthState(account ? "signed-in" : "signed-out");
+    }, () => setAuthState("error"));
+    return () => { auth.current?.dispose(); auth.current = null; };
+  }, []);
+  const retryAuth = useCallback(() => { setAuthState("checking"); auth.current?.retry(); }, []);
   const snapshot = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
-  return <PocketScope key={snapshot.accountVersion} snapshot={snapshot}>{children}</PocketScope>;
+  return <PocketScope key={snapshot.accountVersion} snapshot={snapshot} authState={authState} retryAuth={retryAuth}>{children}</PocketScope>;
 }
 
-function PocketScope({ children, snapshot }: { children: ReactNode; snapshot: ReturnType<typeof getSnapshot> }) {
+function PocketScope({ children, snapshot, authState, retryAuth }: { children: ReactNode; snapshot: ReturnType<typeof getSnapshot>; authState: AuthState; retryAuth: () => void }) {
   const value = usePocketController(snapshot);
-  return <PocketContext.Provider value={value}>{children}</PocketContext.Provider>;
+  return <PocketContext.Provider value={{ ...value, authState, retryAuth }}>{children}</PocketContext.Provider>;
 }
 
 export function usePocket() {

@@ -1,10 +1,10 @@
 "use client";
 
-import { createDemoData, isPocketData, normalizePocketData, todayInSeoul } from "@/lib/pocket";
-import { emptyFinance } from "@/lib/finance";
-import type { PocketData } from "@/lib/pocket";
-import { POCKET_ACCOUNT_HEADER } from "@/lib/pocket-api";
-import type { PocketPacket } from "@/lib/pocket-api";
+import { createDemoData, isPocketData, normalizePocketData, todayInSeoul } from "./pocket.ts";
+import { emptyFinance } from "./finance.ts";
+import type { PocketData } from "./pocket.ts";
+import { POCKET_ACCOUNT_HEADER } from "./pocket-api.ts";
+import type { PocketPacket } from "./pocket-api.ts";
 
 type StorageState = "local" | "connecting" | "syncing" | "synced" | "error" | "conflict";
 type Snapshot = { accountVersion: number; data: PocketData; today: string; ready: boolean; storage: StorageState };
@@ -71,7 +71,7 @@ function emit() { listeners.forEach((listener) => listener()); }
 
 function setStorage(storage: StorageState) {
   const current = getSnapshot();
-  snapshot = { ...current, storage, ready: current.ready || storage !== "connecting" };
+  snapshot = { ...current, storage, ready: current.ready || storage === "synced" || storage === "local" || storage === "conflict" };
   emit();
 }
 
@@ -85,7 +85,13 @@ function persist() {
 }
 
 async function readCloud(owner: string) {
-  const response = await fetch("/api/pocket", { cache: "no-store", credentials: "same-origin", headers: { [POCKET_ACCOUNT_HEADER]: owner }, signal: AbortSignal.timeout(12000) });
+  const request = () => fetch("/api/pocket", { cache: "no-store", credentials: "same-origin", headers: { [POCKET_ACCOUNT_HEADER]: owner }, signal: AbortSignal.timeout(12000) });
+  let response = await request();
+  if (response.status === 401 || response.status === 503) {
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    if (account !== owner) throw new Error("ACCOUNT_CHANGED");
+    response = await request();
+  }
   if (!response.ok) {
     const error = await response.json();
     if (error.code === "DATABASE_NOT_CONFIGURED") return null;

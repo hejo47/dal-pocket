@@ -35,14 +35,14 @@ export function HomePage({ masked = false, checkingAuth = false }: { masked?: bo
   const budgetHref = masked ? "/account" : `/budget?month=${selectedDate.slice(0, 7)}`;
   const editBudget = <IconLink href={budgetHref} label="예산 수정"><SquarePen /></IconLink>;
   const period = getPeriod(dailyView ? "weekly" : data.mode, data.weekStartsOn, selectedDate);
-  const summary = financeSummary(data, period);
+  const summary = financeSummary(data, period, today);
   const month = selectedDate.slice(0, 7);
   const selectedMonth = Number(month.slice(5));
   const day = { start: selectedDate, end: selectedDate };
   const dayExpenses = dailyView ? getPeriodExpenses(data.expenses, day) : [];
-  const dayAllowance = dailySpendingAllowance(data, selectedDate);
+  const dayAllowance = dailySpendingAllowance(data, selectedDate, today);
   const daily = dailyView ? dayAllowance : null;
-  const dayStatus = dailyBudgetStatus(data, selectedDate);
+  const dayStatus = dailyBudgetStatus(data, selectedDate, today);
   const dailyStatus = dailyView ? dayStatus : null;
   const overSpent = dailyStatus ? dailyStatus.overSpent : Math.max(0, -summary.remaining);
   const reserved = daily ? daily.reserved : summary.reserved;
@@ -50,7 +50,7 @@ export function HomePage({ masked = false, checkingAuth = false }: { masked?: bo
   const spent = dailyView ? sumExpenses(dayExpenses) : summary.spent;
   const remaining = daily ? daily.available : summary.remaining;
   const usedPercent = summary.usedPercent;
-  const food = foodBudgetSummary(data, period);
+  const food = foodBudgetSummary(data, period, today);
   const dailyBudget = Math.max(0, Math.floor(summary.remaining / period.remainingDays));
   const periodExpenses = dailyView ? dayExpenses : getPeriodExpenses(data.expenses, period);
   const periodKey = dailyView ? selectedDate : period.start + ":" + period.end;
@@ -65,7 +65,7 @@ export function HomePage({ masked = false, checkingAuth = false }: { masked?: bo
 
   return <div className="flex w-full max-w-content flex-col gap-7">
     <ScreenTitle title={budgetTitle} action={editBudget} />
-    <PeriodPicker mode={dailyView ? "daily" : data.mode} date={selectedDate} maxDate={today} weekStartsOn={data.weekStartsOn} onChange={(date) => setViewDate(date.slice(0, 7) === today.slice(0, 7) && !dailyView && data.mode === "monthly" ? null : date)} />
+    <PeriodPicker mode={dailyView ? "daily" : data.mode} date={selectedDate} maxDate={dailyView ? today : undefined} weekStartsOn={data.weekStartsOn} onChange={(date) => setViewDate(date.slice(0, 7) === today.slice(0, 7) && !dailyView && data.mode === "monthly" ? null : date)} />
     <section aria-label="예산 현황" className="flex flex-col gap-5 border-b border-black-010 pb-6">
       <div className="flex flex-col gap-1">
         <div className="flex items-center">

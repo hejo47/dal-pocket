@@ -7,7 +7,7 @@
     "build": "prisma generate && next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "node --experimental-strip-types --test tests/pocket.test.mts tests/finance.test.mts",
+    "test": "node --experimental-strip-types --test tests/pocket.test.mts tests/finance.test.mts tests/pocket-auth.test.mts tests/pocket-storage.test.mts",
     "postinstall": "prisma generate",
     "db:generate": "prisma generate",
     "db:validate": "prisma validate",
