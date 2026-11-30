@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createDemoData, getCalendarMonth, getPeriod, offsetDate } from "../src/lib/pocket.ts";
-import { allocatedBudget, cashFlow, dailySpendingAllowance, settlementSummary, unsettledExpenses, resizeSettlements, fixedDueDate, fixedTotal, foodBudgetSummary, emptyFinance, financeSummary, installmentDue, isFinance, monthSettings, planSummary, linkPlanExpenses, dailyBudgetStatus, payableSummary, resizeRepayments, changeSessionStart, installmentSummary, changeSessionRecordDate, settlementCarryover, linkFixedSaving, fixedSavingForMonth, completeFixedSaving } from "../src/lib/finance.ts";
+import { allocatedBudget, cashFlow, dailySpendingAllowance, settlementSummary, unsettledExpenses, resizeSettlements, fixedDueDate, fixedTotal, foodBudgetSummary, emptyFinance, financeSummary, installmentDue, isFinance, monthSettings, planSummary, linkPlanExpenses, dailyBudgetStatus, payableSummary, resizeRepayments, changeSessionStart, installmentSummary, changeSessionRecordDate, settlementCarryover, linkFixedSaving, fixedSavingForMonth, completeFixedSaving, sessionSchedule, sessionForecast, expectedSessionTotal } from "../src/lib/finance.ts";
 function markGroceries(value: ReturnType<typeof data>, ids: string[]) {
   for (const id of ids) {
     const expense = value.expenses.find((item) => item.id === id)!;
@@ -26,7 +26,7 @@ test("전체 초과분을 식비 비율로 배분하고 월 마지막 주는 다
 test("주별 미사용액은 전체 예산과 식비에 가산하되 월 총액은 늘리지 않는다",()=>{const value=data();value.finance!.months["2026-11"].groceries=70000;const period=getPeriod("weekly",1,"2026-11-02");const summary=financeSummary(value,period);assert.equal(summary.carriedIn,10000);assert.equal(summary.budget,80000);const food=foodBudgetSummary(value,period);assert.equal(food.carriedIn,10000);assert.equal(food.nextBase,70000);assert.equal(food.nextBudget,150000);assert.equal(financeSummary(value,getPeriod("monthly",1,"2026-11-02")).budget,300000);assert.equal(foodBudgetSummary(value,getPeriod("weekly",1,"2026-11-30")).nextPeriod,null);});
 
 test("카드 고정비는 이용 월의 고정 합계와 다음 결제일 출금으로 구분한다",()=>{const value=data();value.finance!.openingDate="2026-11-01";value.finance!.openingBalance=100000;value.finance!.fixedExpenses=[{id:"card-fixed",date:"2026-11-05",endMonth:"2026-11",amount:30000,memo:"구독",method:"card"}];const november=cashFlow(value,"2026-11");assert.equal(november.fixedMonth,30000);assert.equal(november.balance,100000);assert.equal(november.futureCard,30000);const december=cashFlow(value,"2026-12");assert.equal(december.fixedMonth,0);assert.equal(december.cardOut,30000);assert.equal(december.fixedCardOut,30000);assert.equal(december.balance,70000);});
-test("4회 선불 학원비는 결제 기록만 합산하고 다음 달에 자동 결제하지 않는다",()=>{const value=data();value.finance!.openingDate="2026-11-01";value.finance!.openingBalance=200000;value.finance!.fixedExpenses=[{id:"class",date:"2026-11-01",amount:40000,memo:"학원",method:"cash",cadence:"sessions",sessionsPerPayment:4,paymentDates:["2026-11-01"],sessionDates:["2026-11-02","2026-11-09","2026-11-16","2026-11-23"]}];assert.ok(isFinance(value.finance));assert.equal(fixedTotal(value,"2026-11-01","2026-11-30"),40000);assert.equal(cashFlow(value,"2026-12").balance,160000);assert.equal(cashFlow(value,"2026-12").fixedMonth,0);value.finance!.fixedExpenses![0].paymentDates!.push("2026-12-01");assert.equal(cashFlow(value,"2026-12").fixedMonth,40000);assert.equal(cashFlow(value,"2026-12").balance,120000);});
+test("4회 선불 학원비는 수강 주기로 예상 재결제를 계산하고 실제 결제 시 중복하지 않는다",()=>{const value=data();value.finance!.openingDate="2026-11-01";value.finance!.openingBalance=200000;value.finance!.fixedExpenses=[{id:"class",date:"2026-11-01",amount:40000,memo:"학원",method:"cash",cadence:"sessions",sessionsPerPayment:4,paymentDates:["2026-11-01"],sessionDates:["2026-11-02","2026-11-09","2026-11-16","2026-11-23"]}];assert.ok(isFinance(value.finance));assert.equal(fixedTotal(value,"2026-11-01","2026-11-30"),40000);assert.equal(cashFlow(value,"2026-12","2026-11-30").balance,80000);assert.equal(cashFlow(value,"2026-12","2026-11-30").fixedMonth,40000);value.finance!.fixedExpenses![0].paymentDates!.push("2026-12-01");assert.equal(cashFlow(value,"2026-12","2026-11-30").fixedMonth,80000);assert.equal(cashFlow(value,"2026-12","2026-11-30").balance,80000);});
 
 test("저축과 인출은 소비 합계에서 제외하고 사용 가능 현금과 저축 잔액에 반영한다",()=>{const value=data();value.finance!.openingDate="2026-11-01";value.finance!.openingBalance=100000;value.finance!.savings=[{id:"old",date:"2026-10-01",amount:20000,memo:"이전 저축",direction:"deposit"},{id:"save",date:"2026-11-05",amount:30000,memo:"적금",direction:"deposit"},{id:"take",date:"2026-11-10",amount:5000,memo:"인출",direction:"withdraw"}];assert.ok(isFinance(value.finance));const flow=cashFlow(value,"2026-11");assert.equal(flow.balance,75000);assert.equal(flow.savedMonth,30000);assert.equal(flow.withdrawnMonth,5000);assert.equal(flow.savingsBalance,45000);assert.equal(financeSummary(value,getPeriod("monthly",1,"2026-11-02")).spent,0);});
 
@@ -722,4 +722,77 @@ test("다음 달 예산을 미리 볼 때 아직 오지 않은 주의 미사용�
   assert.equal(dailySpendingAllowance(value, "2026-12-21", "2026-11-30").available, 10000);
   assert.deepEqual(financeSummary(value, getPeriod("weekly", 1, "2026-11-02"), "2026-11-30"), financeSummary(value, getPeriod("weekly", 1, "2026-11-02")));
   assert.deepEqual(foodBudgetSummary(value, getPeriod("weekly", 1, "2026-11-02"), "2026-11-30"), foodBudgetSummary(value, getPeriod("weekly", 1, "2026-11-02")));
+});
+
+
+test("월초 잔여 2회인 주 1회 학원은 12월 16일 16만원 재결제를 예상한다", () => {
+  const item = { id: "class", date: "2026-11-18", amount: 160000, memo: "학원", method: "cash" as const, cadence: "sessions" as const, sessionsPerPayment: 4, paymentDates: ["2026-11-18"], sessionDates: ["2026-11-18", "2026-11-25"] };
+  assert.deepEqual(sessionSchedule(item, "2026-11-30"), { interval: 7, next: "2026-12-02", remaining: 2 });
+  assert.deepEqual(sessionForecast(item, "2026-12-01", "2026-12-31", "2026-11-30"), ["2026-12-16"]);
+  const value = data();
+  value.finance!.openingDate = "2026-11-01"; value.finance!.openingBalance = 500000;
+  value.finance!.fixedExpenses = [item];
+  const before = cashFlow(value, "2026-12", "2026-11-30");
+  assert.equal(before.expectedSessionsMonth, 160000);
+  assert.equal(before.fixedMonth, 160000);
+  assert.equal(before.balance, 180000);
+  assert.equal(financeSummary(value, getPeriod("monthly", 1, "2026-12-01")).spent, 0);
+  item.paymentDates.push("2026-12-16");
+  const after = cashFlow(value, "2026-12", "2026-11-30");
+  assert.equal(after.expectedSessionsMonth, 0);
+  assert.equal(after.fixedMonth, 160000);
+  assert.equal(after.balance, before.balance);
+  assert.equal(item.sessionDates.length, 2);
+});
+
+test("예상 학원비도 카드 이용 월과 실제 출금 월을 구분하고 과거 달에는 예상액을 소급하지 않는다", () => {
+  const value = data();
+  value.finance!.openingDate = "2026-11-01"; value.finance!.openingBalance = 500000;
+  value.finance!.billingDay = 10; value.finance!.closingDay = 31; value.finance!.billingOffset = 1;
+  value.finance!.fixedExpenses = [{ id: "class", date: "2026-11-18", amount: 160000, memo: "학원", method: "card", cadence: "sessions", sessionsPerPayment: 4, paymentDates: ["2026-11-18"], sessionDates: ["2026-11-18", "2026-11-25"] }];
+  const december = cashFlow(value, "2026-12", "2026-11-30");
+  assert.equal(december.expectedSessionsMonth, 160000);
+  assert.equal(december.expectedSessionsCashOut, 0);
+  assert.equal(december.dueThisMonth, 160000);
+  assert.equal(december.balance, 340000);
+  const january = cashFlow(value, "2027-01", "2026-11-30");
+  assert.equal(january.dueThisMonth, 160000);
+  assert.equal(january.balance, 180000);
+  assert.equal(cashFlow(value, "2026-11", "2026-12-01").expectedSessionsMonth, 0);
+});
+
+test("수강 일정 변경·장기 간격·여러 회차·불규칙 기록을 예상 계산에 반영한다", () => {
+  const item = { id: "class", date: "2026-11-18", amount: 160000, memo: "학원", cadence: "sessions" as const, sessionsPerPayment: 4, paymentDates: ["2026-11-18"], sessionDates: ["2026-11-18", "2026-11-25"] };
+  assert.deepEqual(sessionForecast({ ...item, sessionIntervalDays: 14 }, "2026-12-01", "2026-12-31", "2026-11-30"), []);
+  assert.deepEqual(sessionForecast({ ...item, sessionIntervalDays: 7, nextSessionDate: "2026-12-09" }, "2026-12-01", "2026-12-31", "2026-11-30"), ["2026-12-23"]);
+  assert.deepEqual(sessionForecast({ ...item, sessionsPerPayment: 2 }, "2026-12-01", "2026-12-31", "2026-11-30"), ["2026-12-02", "2026-12-16", "2026-12-30"]);
+  const irregular = { ...item, sessionDates: ["2026-11-18", "2026-11-20", "2026-11-25"] };
+  assert.deepEqual(sessionForecast(irregular, "2026-12-01", "2026-12-31", "2026-11-30"), []);
+  const value = data(); value.finance!.fixedExpenses = [{ ...item, sessionIntervalDays: 0 }];
+  assert.equal(isFinance(value.finance), false);
+  value.finance!.fixedExpenses = [{ ...item, nextSessionDate: "2026-11-01" }];
+  assert.equal(isFinance(value.finance), false);
+  value.finance!.fixedExpenses = [item];
+  assert.equal(expectedSessionTotal(value, "2026-12-01", "2026-12-31", "2026-11-30"), 160000);
+});
+
+
+test("월 현금 고정비는 잔액 계산 시작일과 무관하게 선택한 달만 합산한다", () => {
+  const value = data();
+  value.finance!.openingDate = "2026-11-01";
+  value.finance!.openingBalance = 3000000;
+  value.finance!.fixedExpenses = [
+    { id: "rent", date: "2026-11-13", amount: 450000, memo: "월세", method: "cash" },
+    { id: "card", date: "2026-11-10", amount: 10000, memo: "카드 구독", method: "card" },
+    { id: "class", date: "2026-11-18", amount: 160000, memo: "학원", method: "cash", cadence: "sessions", sessionsPerPayment: 4, paymentDates: ["2026-11-18"], sessionDates: ["2026-11-18", "2026-11-25"] },
+  ];
+  const november = cashFlow(value, "2026-11", "2026-11-30");
+  const december = cashFlow(value, "2026-12", "2026-11-30");
+  assert.equal(november.fixedCashMonth, 610000);
+  assert.equal(december.fixedCashMonth, 610000);
+  assert.equal(december.fixedCashOut, 1220000);
+  assert.equal(december.expectedSessionsMonth, 160000);
+  assert.equal(december.balance, 1770000);
+  value.finance!.openingDate = "2026-12-20";
+  assert.equal(cashFlow(value, "2026-12", "2026-11-30").fixedCashMonth, 610000);
 });

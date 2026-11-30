@@ -1,11 +1,11 @@
-import { getPeriod, isDateKey, offsetDate, sumExpenses } from "./pocket.ts";
+import { getPeriod, isDateKey, offsetDate, sumExpenses, todayInSeoul } from "./pocket.ts";
 import type { PocketData, Period } from "./pocket.ts";
 
 export type MoneyEntry = { id: string; date: string; amount: number; memo: string };
 export type PlanEntry = MoneyEntry & { expenseIds?: string[] };
 export type SavingsEntry = MoneyEntry & { direction: "deposit" | "withdraw"; fixedExpenseId?: string };
 export type Installment = MoneyEntry & { months: number };
-export type FixedExpense = MoneyEntry & { kind?: "utilities" | "savings"; endMonth?: string; includeInBudget?: boolean; method?: "cash" | "card"; cadence?: "monthly" | "sessions"; sessionsPerPayment?: number; sessionDates?: string[]; paymentDates?: string[] };
+export type FixedExpense = MoneyEntry & { kind?: "utilities" | "savings"; endMonth?: string; includeInBudget?: boolean; method?: "cash" | "card"; cadence?: "monthly" | "sessions"; sessionsPerPayment?: number; sessionDates?: string[]; paymentDates?: string[]; sessionIntervalDays?: number; nextSessionDate?: string };
 export type Settlement = { count: number; date: string };
 export type Repayment = { amount: number; date: string };
 export type Payment = { paidBy?: "self" | "other"; repayments?: Repayment[]; gross: number; split: number; method: "cash" | "card"; settled: boolean; settledDate: string; note?: string; groceries?: boolean; settlements?: Settlement[] };
@@ -32,7 +32,7 @@ export function isFinance(value: unknown): value is Finance {
     && (data.savings === undefined || Array.isArray(data.savings) && data.savings.length <= 10000 && data.savings.every((item) => entry(item) && ["deposit", "withdraw"].includes(item.direction) && (item.fixedExpenseId === undefined || typeof item.fixedExpenseId === "string" && item.fixedExpenseId.length > 0 && item.fixedExpenseId.length <= 100)))
     && (data.noSpendDates === undefined || Array.isArray(data.noSpendDates) && data.noSpendDates.length <= 10000 && data.noSpendDates.every(isDateKey))
     && Array.isArray(data.installments) && data.installments.length <= 1000 && data.installments.every((item) => entry(item) && Number.isInteger(item.months) && item.months >= 2 && item.months <= 60)
-    && (data.fixedExpenses === undefined || Array.isArray(data.fixedExpenses) && data.fixedExpenses.length <= 1000 && data.fixedExpenses.every((item) => entry(item) && (item.kind === undefined || item.kind === "utilities" && item.cadence === "monthly" && item.endMonth === item.date.slice(0, 7) && item.includeInBudget !== true || item.kind === "savings" && item.cadence !== "sessions" && item.method !== "card" && !item.includeInBudget) && (item.method === undefined || ["cash", "card"].includes(item.method)) && (item.cadence === undefined || ["monthly", "sessions"].includes(item.cadence)) && (item.cadence !== "sessions" || Number.isInteger(item.sessionsPerPayment) && item.sessionsPerPayment! >= 1 && item.sessionsPerPayment! <= 100 && Array.isArray(item.sessionDates) && item.sessionDates.length <= 10000 && item.sessionDates.every((date) => isDateKey(date) && date >= item.date) && Array.isArray(item.paymentDates) && item.paymentDates.length >= 1 && item.paymentDates.length <= 10000 && item.paymentDates.every((date) => isDateKey(date) && date >= item.date)) && (item.includeInBudget === undefined || typeof item.includeInBudget === "boolean") && (!item.endMonth || isDateKey(item.endMonth + "-01") && item.endMonth >= item.date.slice(0, 7))))
+    && (data.fixedExpenses === undefined || Array.isArray(data.fixedExpenses) && data.fixedExpenses.length <= 1000 && data.fixedExpenses.every((item) => entry(item) && (item.kind === undefined || item.kind === "utilities" && item.cadence === "monthly" && item.endMonth === item.date.slice(0, 7) && item.includeInBudget !== true || item.kind === "savings" && item.cadence !== "sessions" && item.method !== "card" && !item.includeInBudget) && (item.method === undefined || ["cash", "card"].includes(item.method)) && (item.cadence === undefined || ["monthly", "sessions"].includes(item.cadence)) && (item.cadence !== "sessions" || Number.isInteger(item.sessionsPerPayment) && item.sessionsPerPayment! >= 1 && item.sessionsPerPayment! <= 100 && Array.isArray(item.sessionDates) && item.sessionDates.length <= 10000 && item.sessionDates.every((date) => isDateKey(date) && date >= item.date) && Array.isArray(item.paymentDates) && item.paymentDates.length >= 1 && item.paymentDates.length <= 10000 && item.paymentDates.every((date) => isDateKey(date) && date >= item.date)) && (item.sessionIntervalDays === undefined || Number.isInteger(item.sessionIntervalDays) && item.sessionIntervalDays >= 1 && item.sessionIntervalDays <= 366) && (item.nextSessionDate === undefined || isDateKey(item.nextSessionDate) && item.nextSessionDate >= item.date) && (item.includeInBudget === undefined || typeof item.includeInBudget === "boolean") && (!item.endMonth || isDateKey(item.endMonth + "-01") && item.endMonth >= item.date.slice(0, 7))))
     && validSavingsLinks(data)
     && !!data.payments && typeof data.payments === "object" && Object.values(data.payments).every((item) => item && amount(item.gross) && (item.paidBy === undefined || ["self", "other"].includes(item.paidBy)) && (item.repayments === undefined || Array.isArray(item.repayments) && item.repayments.length <= 100 && item.repayments.every((sent) => Number.isSafeInteger(sent.amount) && sent.amount > 0 && isDateKey(sent.date)) && (item.paidBy !== "other" || item.repayments.reduce((sum, sent) => sum + sent.amount, 0) <= Math.ceil(item.gross / item.split))) && Number.isInteger(item.split) && item.split >= 1 && item.split <= 100 && ["cash", "card"].includes(item.method) && (item.groceries === undefined || typeof item.groceries === "boolean") && (item.settlements === undefined || Array.isArray(item.settlements) && item.settlements.length <= 100 && item.settlements.every((receipt) => receipt && Number.isInteger(receipt.count) && receipt.count > 0 && isDateKey(receipt.date)) && (item.paidBy === "other" || item.settlements.reduce((sum,receipt) => sum + receipt.count, 0) <= item.split - 1)) && typeof item.settled === "boolean" && isDateKey(item.settledDate) && (item.note === undefined || typeof item.note === "string" && item.note.length <= 200));
 }
@@ -134,7 +134,7 @@ export function changeSessionStart(item: FixedExpense, date: string): FixedExpen
   if (paymentDates.some((paid) => paid < date) || (item.sessionDates ?? []).some((attended) => attended < date)) {
     throw new Error("SESSION_START_AFTER_RECORDS");
   }
-  return { ...item, date, paymentDates };
+  return { ...item, date, paymentDates, ...(item.nextSessionDate && item.nextSessionDate < date ? { nextSessionDate: date } : {}) };
 }
 export function changeSessionRecordDate(item: FixedExpense, kind: "paymentDates" | "sessionDates", index: number, date: string): FixedExpense {
   const dates = item[kind] ?? [];
@@ -327,6 +327,34 @@ export function cardPaymentDate(finance: Finance, chargeDate: string) {
   const month = nextMonth(closingMonth, finance.billingOffset ?? 1);
   return month + "-" + String(Math.min(finance.billingDay, monthDays(month))).padStart(2, "0");
 }
+export function sessionSchedule(item: FixedExpense, asOf = todayInSeoul()) {
+  const attended = [...new Set((item.sessionDates ?? []).filter((date) => date <= asOf))].sort();
+  const gaps = attended.slice(-4).slice(1).map((date, index) => Math.round((Date.parse(date) - Date.parse(attended.slice(-4)[index])) / 86400000));
+  const inferred = gaps.length > 0 && gaps.every((gap) => gap === gaps[0] && gap > 0 && gap <= 366) ? gaps[0] : null;
+  const interval = item.sessionIntervalDays ?? inferred;
+  if (!interval) return { interval: null, next: null, remaining: (item.paymentDates?.length ?? 0) * (item.sessionsPerPayment ?? 4) - attended.length };
+  const last = attended.at(-1);
+  let next = item.nextSessionDate ?? (last ? offsetDate(last, interval) : item.date);
+  const minimum = last && last >= asOf ? offsetDate(last, 1) : asOf;
+  if (next < minimum) next = offsetDate(next, Math.ceil((Date.parse(minimum) - Date.parse(next)) / 86400000 / interval) * interval);
+  return { interval, next, remaining: Math.max(0, (item.paymentDates?.length ?? 0) * (item.sessionsPerPayment ?? 4) - (item.sessionDates ?? []).filter((date) => date <= asOf).length) };
+}
+export function sessionForecast(item: FixedExpense, start: string, end: string, asOf = todayInSeoul()) {
+  if (item.cadence !== "sessions" || end < asOf) return [];
+  const schedule = sessionSchedule(item, asOf);
+  if (!schedule.interval || !schedule.next) return [];
+  const finish = item.endMonth && item.endMonth < end.slice(0, 7) ? getPeriod("monthly", 1, item.endMonth + "-01").end : end;
+  const lessons = Math.floor((Date.parse(finish) - Date.parse(schedule.next)) / 86400000 / schedule.interval) + 1;
+  const dates: string[] = [];
+  for (let index = schedule.remaining; index < lessons; index += item.sessionsPerPayment ?? 4) {
+    const date = offsetDate(schedule.next, index * schedule.interval);
+    if (date >= start && date >= item.date) dates.push(date);
+  }
+  return dates;
+}
+export function expectedSessionTotal(data: PocketData, start: string, end: string, asOf = todayInSeoul(), method?: "cash" | "card") {
+  return (financeOf(data).fixedExpenses ?? []).filter((item) => !method || (item.method ?? "cash") === method).reduce((sum, item) => sum + sessionForecast(item, start, end, asOf).length * item.amount, 0);
+}
 export function fixedCharges(item: FixedExpense, start: string, end: string) {
   if (item.cadence === "sessions") return (item.paymentDates ?? []).filter((date) => date >= start && date <= end);
   const dates: string[] = [];
@@ -339,7 +367,7 @@ export function fixedCharges(item: FixedExpense, start: string, end: string) {
   }
   return dates;
 }
-export function cashFlow(data: PocketData, month: string) {
+export function cashFlow(data: PocketData, month: string, asOf = todayInSeoul()) {
   const finance = financeOf(data);
   const end = getPeriod("monthly", 1, `${month}-01`).end;
   const backwards = end < finance.openingDate;
@@ -384,7 +412,9 @@ export function cashFlow(data: PocketData, month: string) {
   let fixedCardOut = 0;
   for (const item of finance.fixedExpenses ?? []) {
     if (item.method !== "card") continue;
-    for (const chargeDate of fixedCharges(item, nextMonth(backwards ? month : finance.openingDate.slice(0, 7), -3) + "-01", rangeEnd > end ? rangeEnd : end)) {
+    const chargeStart = nextMonth(backwards ? month : finance.openingDate.slice(0, 7), -3) + "-01";
+    const chargeEnd = rangeEnd > end ? rangeEnd : end;
+    for (const chargeDate of [...fixedCharges(item, chargeStart, chargeEnd), ...sessionForecast(item, chargeStart, chargeEnd, asOf)]) {
       const dueDate = cardPaymentDate(finance, chargeDate);
       if (inRange(dueDate)) { cardOut += item.amount; fixedCardOut += item.amount; }
       if (dueDate.slice(0, 7) === month) dueThisMonth += item.amount;
@@ -403,8 +433,11 @@ export function cashFlow(data: PocketData, month: string) {
   const installmentMonth = finance.installments.reduce((sum, item) => sum + installmentDue(item, month), 0);
   const planned = finance.plans.filter((entry) => entry.date.slice(0, 7) === month && !planSummary(data, entry, end).completed).reduce((sum, entry) => sum + entry.amount, 0);
   const monthSpent = sumExpenses(data.expenses.filter((expense) => expense.date.slice(0,7) === month));
-  const fixedMonth = fixedTotal(data, month + "-01", end);
-  const fixedCashOut = fixedTotal(data, rangeStart, rangeEnd, false, "cash");
+  const expectedSessionsMonth = expectedSessionTotal(data, month + "-01", end, asOf);
+  const expectedSessionsCashOut = expectedSessionTotal(data, rangeStart, rangeEnd, asOf, "cash");
+  const fixedMonth = fixedTotal(data, month + "-01", end) + expectedSessionsMonth;
+  const fixedCashMonth = fixedTotal(data, month + "-01", end, false, "cash") + expectedSessionTotal(data, month + "-01", end, asOf, "cash");
+  const fixedCashOut = fixedTotal(data, rangeStart, rangeEnd, false, "cash") + expectedSessionsCashOut;
   const fixedOut = fixedCashOut + fixedCardOut;
   const livingRemaining = monthSettings(data, month).budget - monthSpent - planned - fixedTotal(data, month + "-01", end, true);
   const savings = finance.savings ?? [];
@@ -421,5 +454,5 @@ export function cashFlow(data: PocketData, month: string) {
   const balanceAfterReceivables = balance + receivable;
   const shortfallAfterReceivables = Math.max(0, -balanceAfterReceivables);
   const availableBalance = balance - futureCard - installmentOutstanding - planned - payable;
-  return { savedMonth, withdrawnMonth, savingsBalance, savingsTransfer, scheduledSavingsOut, plannedSavingsMonth, fixedCashOut, fixedCardOut, fixedMonth, fixedOut, monthSpent, availableBalance, installmentOutstanding, futureCard, balance, balanceAfterReceivables, shortfallAfterReceivables, income, cashOut, cardOut, received, receivable, payable, repaymentOut, repaidMonth, installmentMonth, cardBill, cardSettlements, dueThisMonth, planned, recommendedLimit: Math.max(0, Math.min(livingRemaining, availableBalance)) };
+  return { expectedSessionsMonth, expectedSessionsCashOut, savedMonth, withdrawnMonth, savingsBalance, savingsTransfer, scheduledSavingsOut, plannedSavingsMonth, fixedCashMonth, fixedCashOut, fixedCardOut, fixedMonth, fixedOut, monthSpent, availableBalance, installmentOutstanding, futureCard, balance, balanceAfterReceivables, shortfallAfterReceivables, income, cashOut, cardOut, received, receivable, payable, repaymentOut, repaidMonth, installmentMonth, cardBill, cardSettlements, dueThisMonth, planned, recommendedLimit: Math.max(0, Math.min(livingRemaining, availableBalance)) };
 }
