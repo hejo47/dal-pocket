@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createDemoData, getCalendarMonth, getPeriod, offsetDate } from "../src/lib/pocket.ts";
-import { allocatedBudget, cashFlow, dailySpendingAllowance, settlementSummary, unsettledExpenses, resizeSettlements, fixedDueDate, fixedTotal, foodBudgetSummary, emptyFinance, financeSummary, installmentDue, isFinance, monthSettings, planSummary, linkPlanExpenses, dailyBudgetStatus, payableSummary, resizeRepayments, changeSessionStart, installmentSummary, changeSessionRecordDate, settlementCarryover, linkFixedSaving, fixedSavingForMonth, completeFixedSaving, sessionSchedule, sessionForecast, expectedSessionTotal } from "../src/lib/finance.ts";
+import { allocatedBudget, cashFlow, dailySpendingAllowance, settlementSummary, unsettledExpenses, resizeSettlements, fixedDueDate, fixedTotal, foodBudgetSummary, emptyFinance, financeSummary, installmentDue, isFinance, monthSettings, planSummary, linkPlanExpenses, dailyBudgetStatus, payableSummary, resizeRepayments, changeSessionStart, installmentSummary, changeSessionRecordDate, settlementCarryover, linkFixedSaving, fixedSavingForMonth, completeFixedSaving, fixedOutflowsForMonth, sessionSchedule, sessionForecast, expectedSessionTotal } from "../src/lib/finance.ts";
 function markGroceries(value: ReturnType<typeof data>, ids: string[]) {
   for (const id of ids) {
     const expense = value.expenses.find((item) => item.id === id)!;
@@ -841,4 +841,23 @@ test("월말 잔액은 전월 잔액과 당월 입출금으로 일치하며 전�
   assert.equal(december.consumptionMonth,100000);
   assert.equal(december.balance,60000);
   for(const flow of [november,december]) assert.equal(flow.monthOpeningBalance+flow.incomeMonth+flow.receivedMonth-flow.consumptionMonth-flow.savingsMonthTransfer,flow.balance);
+});
+
+
+test("월별 고정비 내역 합계와 분석의 현금·카드 고정비 합계는 같은 출금 기준이다", () => {
+  const value = data(); const finance = value.finance!;
+  finance.openingDate = "2026-11-01";
+  finance.fixedExpenses = [
+    {id:"rent",date:"2026-11-01",amount:50000,memo:"월세",method:"cash"},
+    {id:"card",date:"2026-11-02",amount:30000,memo:"구독",method:"card"},
+    {id:"utility",date:"2026-11-10",endMonth:"2026-11",amount:10000,memo:"가스",method:"card",kind:"utilities",cadence:"monthly"},
+  ];
+  for(const month of ["2026-11","2026-12","2027-01"]) {
+    const entries = fixedOutflowsForMonth(value,month,"2026-11-30");
+    const flow = cashFlow(value,month,"2026-11-30");
+    assert.equal(entries.reduce((sum,item)=>sum+item.amount,0), flow.fixedCashMonth+flow.fixedCardMonth);
+    assert.equal(flow.fixedMonthEntries.reduce((sum,item)=>sum+item.amount,0), entries.reduce((sum,item)=>sum+item.amount,0));
+  }
+  assert.equal(fixedOutflowsForMonth(value,"2026-11","2026-11-30").reduce((sum,item)=>sum+item.amount,0),50000);
+  assert.equal(fixedOutflowsForMonth(value,"2026-12","2026-11-30").reduce((sum,item)=>sum+item.amount,0),90000);
 });

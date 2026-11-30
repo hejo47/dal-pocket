@@ -10,7 +10,7 @@ import { ChartColumn, ChevronRight } from "lucide-react";
 import { usePocket } from "@/components/providers/pocket-provider";
 import { IconContainer } from "@/components/ui/icon-container";
 
-import { financeSummary, monthDays, expectedSessionTotal } from "@/lib/finance";
+import { financeSummary, monthDays, fixedOutflowsForMonth } from "@/lib/finance";
 import { formatMoney, getCategoryTotals, getPeriod, getPeriodExpenses, offsetDate, sumExpenses } from "@/lib/pocket";
 
 export function SpendingBreakdown({ month }: { month: string }) {
@@ -20,7 +20,7 @@ export function SpendingBreakdown({ month }: { month: string }) {
   const period = getPeriod("monthly", data.weekStartsOn, referenceDate);
   const expenses = getPeriodExpenses(data.expenses, period);
   const summary = financeSummary(data, period);
-  const expectedSessions = expectedSessionTotal(data, period.start, period.end, today);
+  const fixedOutflows = fixedOutflowsForMonth(data, month, today).reduce((sum, item) => sum + item.amount, 0);
   const groups = getCategoryTotals(expenses);
   const previous = getPeriod("monthly", data.weekStartsOn, offsetDate(period.start, -1));
   const comparableEnd = offsetDate(previous.start, Math.min(period.elapsedDays, previous.totalDays) - 1);
@@ -31,12 +31,12 @@ export function SpendingBreakdown({ month }: { month: string }) {
     <h2 className="font-semibold">지출 분석</h2>
     <dl>
       <MoneyRow label="일반 지출" amount={summary.regularSpent} />
-      <MoneyRow label="고정 지출" amount={summary.fixedSpent + expectedSessions} />
+      <MoneyRow label="고정비용" amount={fixedOutflows} />
     </dl>
     <section className="flex flex-col gap-4 rounded-xl bg-black-002 p-4"><div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-sm font-semibold leading-150">카테고리별 지출</h2><span className="text-xs leading-150 text-black-030">항목 선택 시 내역 보기</span></div>
-      {groups.length ? <div className="flex flex-col gap-5">{groups.map((group) => <Link key={group.category} href={{ pathname: "/expenses", query: { month, category: group.category } }} className="flex flex-col gap-2 rounded py-1" aria-label={`${group.category}, ${formatMoney(group.amount)}원, ${group.percent}%, 내역 보기`}><div className="flex items-center justify-between gap-2"><span className="text-sm leading-150">{group.category}</span><div className="flex items-center gap-2"><span className="font-numbers text-sm leading-150">{formatMoney(group.amount)}원 <span className="text-xs text-black-030">· {group.percent}%</span></span><IconContainer size="sm" className="text-black-030"><ChevronRight /></IconContainer></div></div><div className="flex h-1.5 overflow-hidden rounded-full bg-black-002"><span className="bg-black-100" style={{ width: `${group.percent}%` }} /></div></Link>)}</div> : <div className="flex flex-col items-center gap-3 rounded-lg bg-white px-4 py-6 text-center"><ChartColumn aria-hidden="true" className="size-6 text-black-020" /><p className="text-sm leading-160 text-black-030">이 기간에 기록한 지출이 없습니다.</p></div>}
+      {groups.length ? <div className="flex flex-col gap-5">{groups.map((group) => <Link key={group.category} href={{ pathname: "/expenses", query: { month, category: group.category } }} className="flex flex-col gap-2 rounded py-1" aria-label={`${group.category}, ${formatMoney(group.amount)}원, ${group.percent}%, 내역 보기`}><div className="flex items-center justify-between gap-2"><span className="text-sm leading-150">{group.category}</span><div className="flex items-center gap-2"><span className="font-numbers text-sm leading-150">{formatMoney(group.amount)}원 <span className="text-xs text-black-030">· {group.percent}%</span></span><IconContainer size="sm" className="text-black-030"><ChevronRight /></IconContainer></div></div><div className="flex h-1.5 overflow-hidden rounded-full bg-white"><span className="bg-black-100" style={{ width: `${group.percent}%` }} /></div></Link>)}</div> : <div className="flex flex-col items-center gap-3 rounded-lg bg-white px-4 py-6 text-center"><ChartColumn aria-hidden="true" className="size-6 text-black-020" /><p className="text-sm leading-160 text-black-030">이 기간에 기록한 지출이 없습니다.</p></div>}
     </section>
-    {groups[0] && <div className="flex flex-col gap-2 rounded-lg bg-black-002 p-4"><h2 className="text-sm leading-150">가장 많이 쓴 항목: {groups[0].category}</h2><p className="font-numbers text-xs leading-160 text-black-030">{formatMoney(groups[0].amount)}원 · 전체 지출의 {groups[0].percent}%</p></div>}
+    <div className="flex flex-col gap-2 rounded-lg bg-black-002 p-4"><h2 className="text-sm leading-150">가장 많이 쓴 항목: {groups[0]?.category ?? "—"}</h2><p className="font-numbers text-xs leading-160 text-black-030">{formatMoney(groups[0]?.amount ?? 0)}원 · 전체 지출의 {groups[0]?.percent ?? 0}%</p></div>
     <dl className="flex gap-6 border-t border-black-010 pt-5"><div className="flex flex-1 flex-col gap-1"><dt className="text-xs leading-150 text-black-030">하루 평균 · {period.elapsedDays}일 기준</dt><dd className="font-numbers text-lg leading-150">{formatMoney(summary.dailyAverage)}원</dd></div><div className="flex flex-1 flex-col gap-1"><dt className="text-xs leading-150 text-black-030">기록한 지출</dt><dd className="font-numbers text-lg leading-150">{expenses.length}건</dd></div></dl>
     <section className="flex flex-col gap-2 border-t border-black-010 pt-5"><h2 className="text-sm leading-150">지난달 같은 기간과 비교</h2>{previousExpenses.length ? <p className="text-xs leading-160 text-black-030">이전 기간보다 <span className="font-numbers">{formatMoney(Math.abs(change))}원</span> {change > 0 ? "더 썼습니다." : change < 0 ? "덜 썼습니다." : "차이가 없습니다."}</p> : <p className="text-xs leading-160 text-black-030">비교할 기록이 쌓이면 표시됩니다.</p>}</section>
   </section>;

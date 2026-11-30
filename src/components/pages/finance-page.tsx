@@ -43,9 +43,9 @@ function FinanceView({ initialMonth }: { initialMonth: string }) {
    <dl>
      <MoneyRow label="이달 수입" amount={finance.incomes.filter((entry) => entry.date.slice(0, 7) === month).reduce((sum, entry) => sum + entry.amount, 0)} />
      <MoneyRow label={<span className="font-semibold text-black-100">이달 소비</span>} amount={flow.consumptionMonth} />
-     <MoneyRow label="카드값" amount={flow.dueThisMonth - flow.fixedCardMonth} note={flow.cardSettlements > 0 ? `받은 정산 ${formatMoney(flow.cardSettlements)}원` : undefined} />
+     <MoneyRow label="카드값" amount={flow.dueThisMonth - flow.fixedCardMonth} note={`받은 정산 ${formatMoney(flow.cardSettlements)}원`} />
      <MoneyRow label="받을 정산" amount={pending.receivable} nested />
-     {flow.cashMonth > 0 && <MoneyRow label="현금 지출" amount={flow.cashMonth} />}
+     <MoneyRow label="현금 지출" amount={flow.cashMonth} />
      <MoneyRow label={<span className="inline-flex items-center">고정비용<InfoPopover label="고정비용 내역">
        <p className="font-semibold text-black-100">고정비용</p>
        <dl>{flow.fixedMonthEntries.map((entry) => <MoneyRow key={entry.id} label={<span>{entry.memo}<span className="ml-1 text-xs">{entry.method === "card" ? "카드" : "현금"}{entry.expected > 0 ? " · 예상" : ""}</span></span>} amount={entry.amount} />)}</dl>
@@ -59,8 +59,8 @@ function FinanceView({ initialMonth }: { initialMonth: string }) {
      <MoneyRow label="다음 달" amount={nextInstallment} nested />
      <MoneyRow label="남은 원금" amount={flow.installmentOutstanding} nested />
    </dl></div>
-   {flow.repaidMonth > 0 && <dl><MoneyRow label="보낸 정산" amount={flow.repaidMonth} /></dl>}
-   {flow.monthOpeningBalance !== 0 && <dl className="border-t border-black-010"><MoneyRow label={flow.monthOpeningBalance < 0 ? "전월 부족액" : "전월 잔액"} amount={Math.abs(flow.monthOpeningBalance)} /></dl>}
+   <dl><MoneyRow label="보낸 정산" amount={flow.repaidMonth} /></dl>
+   <dl className="border-t border-black-010"><MoneyRow label={flow.monthOpeningBalance < 0 ? "전월 부족액" : "전월 잔액"} amount={Math.abs(flow.monthOpeningBalance)} /></dl>
    <div className="flex flex-col gap-2 border-t border-black-010 pt-4">
      <div className="flex items-center"><h2 className="text-sm font-semibold">{Number(month.slice(5))}월 월말 예상 현금 잔액</h2><InfoPopover label="현금 잔액 내역"><dl>
        <MoneyRow label="전월말 현금 잔액" amount={flow.monthOpeningBalance} />
@@ -72,13 +72,13 @@ function FinanceView({ initialMonth }: { initialMonth: string }) {
      </dl></InfoPopover></div>
      {finance.openingDate === "2000-01-01" ? <p className="text-xs text-red-2">제목 옆 설정 아이콘에서 시작 잔액과 기준일을 먼저 저장해주세요.</p> : <>
        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1"><p className={"font-numbers text-3xl " + (flow.balance < 0 ? "text-red-2" : "text-black-100")}>{formatMoney(flow.balance)}원</p><span className="font-numbers text-xs text-black-030">미수금 {formatMoney(pending.receivable)}원</span></div>
-       {flow.balance < 0 && pending.receivable > 0 && <p className="text-xs text-black-030">미수금 제외 금액 <span className="font-numbers font-semibold">{formatMoney(shortfall)}원</span></p>}
+       <p className="text-xs text-black-030">미수금 제외 금액 <span className="font-numbers font-semibold">{formatMoney(shortfall)}원</span></p>
      </>}
    </div>
  </section>
- <SettlementCarryover month={month} />
+ <SettlementCarryover month={month} key={`settlements-${month}`} />
  <SpendingBreakdown month={month} />
- <div id="savings" className="scroll-mt-4"><SavingsSection month={month} /></div>
+ <div id="savings" className="scroll-mt-4"><SavingsSection month={month} key={`savings-${month}`} /></div>
  <Dialog open={settingsOpen} onOpenChange={setSettingsOpen}>
  <DialogContent><DialogHeader><DialogTitle>현금·카드 설정</DialogTitle><DialogDescription>현금 잔액의 시작일과 카드 출금 기준을 설정해요.</DialogDescription></DialogHeader>
  <form className="pocket-dialog-scroll flex flex-col gap-3" onSubmit={(event)=>{event.preventDefault();save({...finance,openingBalance:Number(balance),openingDate,billingDay:Number(billingDay),closingDay:Number(closingDay),billingOffset:Number(billingOffset)});setSettingsOpen(false);}}>
@@ -90,13 +90,13 @@ function FinanceView({ initialMonth }: { initialMonth: string }) {
  <form className="pocket-dialog-scroll flex flex-col gap-3" onSubmit={(event)=>{event.preventDefault(); const parsed=parseAmount(amount); if(!validAmount(parsed)||!isDateKey(date))return; const item={id:crypto.randomUUID(),date,amount:parsed,memo};save({...finance,incomes:[...finance.incomes,item]});setAmount("");setMemo("");setRegisterOpen(false);}}><FieldLabel htmlFor="finance-date">예정·발생 날짜</FieldLabel><DateField id="finance-date" required value={date} onValueChange={setDate} /><FieldLabel htmlFor="finance-amount">금액</FieldLabel><TextField id="finance-amount" required inputMode="numeric" value={amount} onChange={(event)=>setAmount(event.target.value.replace(/\D/g,""))} /><FieldLabel htmlFor="finance-memo">내용·메모</FieldLabel><TextField id="finance-memo" maxLength={80} value={memo} onChange={(event)=>setMemo(event.target.value)} /><PillButton type="submit">등록</PillButton></form>
    </DialogContent>
  </Dialog>
- <SectionCard title="수입" collapsible summary={{ label: "이달 수입", amount: finance.incomes.filter((item) => item.date.startsWith(month)).reduce((sum, item) => sum + item.amount, 0) }} action={<IconButton label="수입 등록" onClick={() => setRegisterOpen(true)}><Plus /></IconButton>}>
+ <SectionCard key={`incomes-${month}`} title="수입" collapsible summary={{ label: "이달 수입", amount: finance.incomes.filter((item) => item.date.startsWith(month)).reduce((sum, item) => sum + item.amount, 0) }} action={<IconButton label="수입 등록" onClick={() => setRegisterOpen(true)}><Plus /></IconButton>}>
    {finance.incomes.filter((item) => item.date.startsWith(month)).map((item) => <div key={item.id} className="flex items-center justify-between gap-2 border-t border-black-010 py-3"><div className="flex min-w-0 flex-col gap-1"><span className="text-xs text-black-030">{item.date}</span><span className="break-words text-sm">{item.memo || "내용 없음"}</span><span className="font-numbers text-base font-semibold">{formatMoney(item.amount)}원</span></div><RecordRemoveButton label={`${item.memo || "기록"} 삭제`} onClick={() => save({ ...finance, incomes: finance.incomes.filter((entry) => entry.id !== item.id) })} /></div>)}
    <FieldHint>등록한 내역이 이곳에 표시됩니다.</FieldHint>
  </SectionCard>
- <InstallmentsSection month={month} />
+ <InstallmentsSection month={month} key={`installments-${month}`} />
  <FixedExpenses month={month} kind="utilities" key={`utilities-${month}`} />
- <div id="fixed-costs" className="scroll-mt-4"><FixedExpenses month={month} /></div>
+ <div id="fixed-costs" className="scroll-mt-4"><FixedExpenses month={month} key={`fixed-${month}`} /></div>
  </div>;
 }
 export function FinancePage(){const pocket=usePocket();const setting=financeOf(pocket.data);const requestedMonth=useSearchParams().get("month");const month=requestedMonth && isDateKey(requestedMonth + "-01") ? requestedMonth : pocket.today.slice(0,7);return pocket.ready ? <FinanceView initialMonth={month} key={`${month}-${setting.openingDate}-${setting.openingBalance}-${setting.billingDay}-${setting.closingDay}-${setting.billingOffset}`} /> : <PageSkeleton />;}
