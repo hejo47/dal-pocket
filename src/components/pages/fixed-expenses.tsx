@@ -50,7 +50,6 @@ function SessionRecords({ item, month }: { item: FixedExpense; month: string }) 
     <FieldHint>남은 횟수와 관계없이 실제로 다음 회차를 결제했을 때 기록할 수 있어요.</FieldHint>
     <details><summary className="cursor-pointer py-2 text-xs">수강·결제 기록 보기·수정</summary>{(["paymentDates", "sessionDates"] as const).map((kind) => <div key={kind} className="flex flex-col gap-1"><p className="mt-2 text-xs font-semibold">{kind === "paymentDates" ? "결제 기록" : "수강 기록"}</p>{(item[kind] ?? []).map((record, index) => <div key={index} className="flex items-center justify-between gap-2 border-t border-black-010 py-1"><span className="text-xs">{shortDate(record)} · {index + 1}{kind === "paymentDates" ? "번째 결제" : "회 수강"}</span><IconButton label={`${kind === "paymentDates" ? "결제" : "수강"} ${index + 1}번째 날짜 수정`} onClick={() => editRecord(kind, index)}><Pencil /></IconButton></div>)}{!item[kind]?.length && <FieldHint>기록 없음</FieldHint>}</div>)}</details>
     {schedule.interval && schedule.next ? <div className="flex flex-col gap-1 text-xs leading-160"><p>{schedule.interval}일 간격 · 다음 수강 {shortDate(schedule.next)}</p><p>{expected.length ? `${Number(month.slice(5))}월 예상 재결제 ${expected.map(shortDate).join(", ")} · ${formatMoney(expected.length * item.amount)}원` : `${Number(month.slice(5))}월 예상 추가 결제 없음`}</p></div> : <FieldHint>수정 버튼에서 수강 간격과 다음 수강 예정일을 설정하면 예상 결제액을 계산해요.</FieldHint>}
-    <FieldHint>예상 재결제는 고정비·예상 현금 흐름에 반영합니다. 실제 결제를 기록하면 예상 결제 대신 한 번만 반영해요. 수강 일정이 바뀌면 다음 예정일도 수정해주세요.</FieldHint>
     <Dialog open={editingRecord !== null} onOpenChange={(open) => { if (!open) setEditingRecord(null); }}><DialogContent><DialogHeader><DialogTitle>{editingFirst ? "첫 결제일 수정" : editingRecord?.kind === "paymentDates" ? "결제 날짜 수정" : "수강 날짜 수정"}</DialogTitle><DialogDescription>기존 기록의 날짜만 변경합니다. 새 결제나 수강을 추가하지 않아요.</DialogDescription></DialogHeader>
       <form className="pocket-dialog-scroll flex flex-col gap-3" onSubmit={(event) => {
         event.preventDefault();
@@ -77,7 +76,7 @@ export function FixedExpenses({ month, kind }: { month: string; kind?: "utilitie
   const items = allItems.filter((item) => utilities ? item.kind === "utilities" && item.date.slice(0, 7) === month : item.kind !== "utilities");
   const monthEnd = getPeriod("monthly", 1, month + "-01").end;
   const monthlyTotal = items.reduce((sum, item) => sum + fixedCharges(item, month + "-01", monthEnd).length * item.amount, 0);
-  const [expanded, setExpanded] = useState(utilities);
+  const [expanded, setExpanded] = useState(false);
   const [error, setError] = useState("");
   const [activeForm, setActiveForm] = useState<string | null>(null);
   const editing = items.find((item) => item.id === activeForm);

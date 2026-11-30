@@ -7,6 +7,7 @@ import { PeriodPicker } from "@/components/ui/period-picker";
 
 import { SpendingBreakdown } from "@/components/pages/analysis-page";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { InfoPopover } from "@/components/ui/info-popover";
 import { MoneyRow } from "@/components/ui/money-row";
 import { SettlementCarryover } from "@/components/pages/settlement-carryover";
 import { SavingsSection } from "@/components/pages/savings-section";
@@ -38,13 +39,35 @@ function FinanceView({ initialMonth }: { initialMonth: string }) {
  function save(next: Finance) { pocket.saveFinance(next); }
  return <div className="flex w-full min-w-0 max-w-content flex-col gap-6"><ScreenTitle title="지출 분석·현금 흐름" subtitle="선택한 달의 수입과 지출" action={<IconButton label="현금·카드 설정" onClick={() => setSettingsOpen(true)}><Settings2 /></IconButton>} />
     <PeriodPicker date={month + "-01"} onChange={(date) => setMonth(date.slice(0, 7))} />
- <section className="flex flex-col gap-3 rounded-xl border border-black-010 p-4"><h2 className="font-semibold">{Number(month.slice(5))}월 월말 예상 현금 잔액</h2>{finance.openingDate === "2000-01-01" && <p className="text-xs text-red-2">제목 옆 설정 아이콘에서 시작 잔액과 기준일을 먼저 저장해주세요.</p>}{finance.openingDate !== "2000-01-01" && <>
-   <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1"><p className={"font-numbers text-3xl " + (flow.balance < 0 ? "text-red-2" : "text-black-100")}>{formatMoney(flow.balance)}원</p><span className="font-numbers text-xs text-black-030">미수금 {formatMoney(pending.receivable)}원</span></div>{flow.balance < 0 && pending.receivable > 0 && <p className="text-xs leading-150 text-black-030">미수금 제외 금액 <span className="font-numbers font-semibold">{formatMoney(shortfall)}원</span></p>}
-   <p className="text-sm leading-160 text-black-030">{finance.openingDate.slice(0, 7) > month
-     ? `${finance.openingDate} 시작 잔액을 기준으로, 그 전까지 등록된 수입·정산·출금 내역을 되돌려 ${month} 말일 잔액을 계산합니다.`
-     : `${finance.openingDate} 시작 잔액부터 ${month} 말일까지 수입과 받은 정산을 더하고, 현금 결제·카드 출금·할부·현금 고정비·순저축·보낸 정산을 뺍니다.`}</p>
- </>}<dl><MoneyRow label="이달 수입" amount={finance.incomes.filter((entry) => entry.date.slice(0, 7) === month).reduce((sum, entry) => sum + entry.amount, 0)} /><MoneyRow label="보낼 정산" amount={pending.payable} /><MoneyRow label="이달 보낸 정산" amount={flow.repaidMonth} /><MoneyRow label="이달 순저축" amount={flow.savedMonth - flow.withdrawnMonth} /><MoneyRow label="남은 고정 저축 예정" amount={flow.plannedSavingsMonth} /><MoneyRow label="이달 현금 고정비" amount={flow.fixedCashMonth} />{flow.expectedSessionsMonth > 0 && <MoneyRow label="이달 예상 학원비 · 고정비에 포함" amount={flow.expectedSessionsMonth} />}<MoneyRow label="카드값 · 받은 정산 차감" amount={flow.cardBill} /><MoneyRow label="카드로 낸 고정비" amount={flow.dueThisMonth - flow.cardBill - flow.cardSettlements} /><MoneyRow label="이달 할부 납부" amount={flow.installmentMonth} /><MoneyRow label="카드 출금 합계" amount={flow.dueThisMonth} /><MoneyRow label="다음 달 할부 납부" amount={nextInstallment} /><MoneyRow label="남은 할부 원금" amount={flow.installmentOutstanding} /></dl>
- <p className="text-sm leading-160 text-black-030">카드 출금 합계에는 정산 차감 전 결제액과 카드 고정비가 들어가요. 할부 납부액은 별도로 표시해요. 받은 정산금은 현금 잔액에 따로 더해요.</p></section>
+ <section className="flex flex-col gap-4 rounded-xl border border-black-010 p-4">
+   <dl>
+     <MoneyRow label="이달 수입" amount={finance.incomes.filter((entry) => entry.date.slice(0, 7) === month).reduce((sum, entry) => sum + entry.amount, 0)} />
+     <MoneyRow label={<span className="font-semibold text-black-100">이달 소비</span>} amount={flow.consumptionMonth} />
+     <MoneyRow label="카드값" amount={flow.dueThisMonth - flow.fixedCardMonth} note={flow.cardSettlements > 0 ? `받은 정산 ${formatMoney(flow.cardSettlements)}원` : undefined} />
+     <MoneyRow label="받을 정산" amount={pending.receivable} nested />
+     {flow.cashMonth > 0 && <MoneyRow label="현금 지출" amount={flow.cashMonth} />}
+     <MoneyRow label={<InfoPopover label="고정비용 내역" trigger={<button type="button" className="cursor-pointer underline decoration-black-020 underline-offset-4">고정비용</button>}>
+       <p className="font-semibold text-black-100">고정비용</p>
+       <dl>{flow.fixedMonthEntries.map((entry) => <MoneyRow key={entry.id} label={<span>{entry.memo}<span className="ml-1 text-xs">{entry.method === "card" ? "카드" : "현금"}{entry.expected > 0 ? " · 예상" : ""}</span></span>} amount={entry.amount} />)}</dl>
+       {!flow.fixedMonthEntries.length && <p>등록된 내역이 없습니다.</p>}
+     </InfoPopover>} amount={flow.fixedCashMonth + flow.fixedCardMonth} />
+     <MoneyRow label="현금" amount={flow.fixedCashMonth} nested />
+     <MoneyRow label="카드" amount={flow.fixedCardMonth} nested />
+   </dl>
+   <div><h3 className="text-sm font-semibold">할부</h3><dl>
+     <MoneyRow label="이달" amount={flow.installmentMonth} nested />
+     <MoneyRow label="다음 달" amount={nextInstallment} nested />
+     <MoneyRow label="남은 원금" amount={flow.installmentOutstanding} nested />
+   </dl></div>
+   {flow.repaidMonth > 0 && <dl><MoneyRow label="보낸 정산" amount={flow.repaidMonth} /></dl>}
+   <div className="flex flex-col gap-2 border-t border-black-010 pt-4">
+     <h2 className="text-sm font-semibold">{Number(month.slice(5))}월 월말 예상 현금 잔액</h2>
+     {finance.openingDate === "2000-01-01" ? <p className="text-xs text-red-2">제목 옆 설정 아이콘에서 시작 잔액과 기준일을 먼저 저장해주세요.</p> : <>
+       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1"><p className={"font-numbers text-3xl " + (flow.balance < 0 ? "text-red-2" : "text-black-100")}>{formatMoney(flow.balance)}원</p><span className="font-numbers text-xs text-black-030">미수금 {formatMoney(pending.receivable)}원</span></div>
+       {flow.balance < 0 && pending.receivable > 0 && <p className="text-xs text-black-030">미수금 제외 금액 <span className="font-numbers font-semibold">{formatMoney(shortfall)}원</span></p>}
+     </>}
+   </div>
+ </section>
  <SettlementCarryover month={month} />
  <SpendingBreakdown month={month} />
  <div id="savings" className="scroll-mt-4"><SavingsSection month={month} /></div>
@@ -59,7 +82,7 @@ function FinanceView({ initialMonth }: { initialMonth: string }) {
  <form className="pocket-dialog-scroll flex flex-col gap-3" onSubmit={(event)=>{event.preventDefault(); const parsed=parseAmount(amount); if(!validAmount(parsed)||!isDateKey(date))return; const item={id:crypto.randomUUID(),date,amount:parsed,memo};save({...finance,incomes:[...finance.incomes,item]});setAmount("");setMemo("");setRegisterOpen(false);}}><FieldLabel htmlFor="finance-date">예정·발생 날짜</FieldLabel><DateField id="finance-date" required value={date} onValueChange={setDate} /><FieldLabel htmlFor="finance-amount">금액</FieldLabel><TextField id="finance-amount" required inputMode="numeric" value={amount} onChange={(event)=>setAmount(event.target.value.replace(/\D/g,""))} /><FieldLabel htmlFor="finance-memo">내용·메모</FieldLabel><TextField id="finance-memo" maxLength={80} value={memo} onChange={(event)=>setMemo(event.target.value)} /><PillButton type="submit">등록</PillButton></form>
    </DialogContent>
  </Dialog>
- <SectionCard title="수입" summary={{ label: "이달 수입", amount: finance.incomes.filter((item) => item.date.startsWith(month)).reduce((sum, item) => sum + item.amount, 0) }} action={<IconButton label="수입 등록" onClick={() => setRegisterOpen(true)}><Plus /></IconButton>}>
+ <SectionCard title="수입" collapsible summary={{ label: "이달 수입", amount: finance.incomes.filter((item) => item.date.startsWith(month)).reduce((sum, item) => sum + item.amount, 0) }} action={<IconButton label="수입 등록" onClick={() => setRegisterOpen(true)}><Plus /></IconButton>}>
    {finance.incomes.filter((item) => item.date.startsWith(month)).map((item) => <div key={item.id} className="flex items-center justify-between gap-2 border-t border-black-010 py-3"><div className="flex min-w-0 flex-col gap-1"><span className="text-xs text-black-030">{item.date}</span><span className="break-words text-sm">{item.memo || "내용 없음"}</span><span className="font-numbers text-base font-semibold">{formatMoney(item.amount)}원</span></div><RecordRemoveButton label={`${item.memo || "기록"} 삭제`} onClick={() => save({ ...finance, incomes: finance.incomes.filter((entry) => entry.id !== item.id) })} /></div>)}
    <FieldHint>등록한 내역이 이곳에 표시됩니다.</FieldHint>
  </SectionCard>

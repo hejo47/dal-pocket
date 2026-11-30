@@ -37,8 +37,7 @@ export function InstallmentsSection({ month }: { month: string }) {
     setError("");
     setOpen(true);
   }
-  return <SectionCard title="할부 내역" summary={{ label: "이달 할부 납부", amount: total }} action={<IconButton label="할부 등록" onClick={() => openForm()}><Plus /></IconButton>}>
-    <FieldHint>회차는 첫 납부 월부터 계산한 일정 기준입니다. 남은 원금은 선택한 달 납부분을 제외한 금액이며, 실제 납부 확인 상태는 아닙니다.</FieldHint>
+  return <SectionCard title="할부 내역" collapsible summary={{ label: "이달 할부 납부", amount: total }} action={<IconButton label="할부 등록" onClick={() => openForm()}><Plus /></IconButton>}>
     {visible.map((item) => {
       const summary = installmentSummary(item, month);
       return <div key={item.id} className="flex items-start justify-between gap-2 border-t border-black-010 py-3">

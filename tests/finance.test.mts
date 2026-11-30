@@ -796,3 +796,29 @@ test("월 현금 고정비는 잔액 계산 시작일과 무관하게 선택한 
   value.finance!.openingDate = "2026-12-20";
   assert.equal(cashFlow(value, "2026-12", "2026-11-30").fixedCashMonth, 610000);
 });
+
+
+test("이달 소비는 카드·현금·고정비·할부를 한 번만 합산하고 카드 고정비는 출금 월로 표시한다", () => {
+  const value = data();
+  const finance = value.finance!;
+  finance.openingDate = "2026-11-01";
+  finance.fixedExpenses = [
+    {id:"fixed-card",date:"2026-11-10",amount:30000,memo:"구독",method:"card",endMonth:"2026-11"},
+    {id:"fixed-cash",date:"2026-11-12",amount:50000,memo:"현금 고정비",method:"cash"},
+  ];
+  finance.installments = [{id:"inst",date:"2026-12-01",amount:60000,months:3,memo:"할부"}];
+  value.expenses = [
+    {id:"card",date:"2026-11-05",amount:50000,category:"기타",memo:"카드"},
+    {id:"cash",date:"2026-12-05",amount:10000,category:"기타",memo:"현금"},
+  ];
+  finance.payments.card = {gross:100000,split:2,method:"card",settled:true,settledDate:"2026-11-06"};
+  const december = cashFlow(value, "2026-12", "2026-11-30");
+  assert.equal(december.fixedCashMonth, 50000);
+  assert.equal(december.fixedCardMonth, 30000);
+  assert.equal(december.dueThisMonth, 130000);
+  assert.equal(december.cardSettlements, 50000);
+  assert.equal(december.cashMonth, 10000);
+  assert.equal(december.consumptionMonth, 210000);
+  assert.equal(december.fixedMonthEntries.find((item) => item.id === "fixed-card")!.amount, 30000);
+  assert.equal(cashFlow(value, "2026-11", "2026-11-30").fixedCardMonth, 0);
+});

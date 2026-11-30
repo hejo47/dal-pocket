@@ -4,6 +4,7 @@ import { PlanBudget } from "@/components/pages/plan-budget";
 import { PeriodPicker } from "@/components/ui/period-picker";
 
 import { useSearchParams } from "next/navigation";
+import { BUDGET_LABELS } from "@/lib/ui-copy";
 import { useState } from "react";
 
 import { usePocket } from "@/components/providers/pocket-provider";
@@ -32,7 +33,7 @@ function BudgetForm({ month, daily }: { month: string; daily: boolean }) {
     }
   }}>
     <div className="flex flex-col gap-2">
-      <FieldLabel htmlFor="budget-amount" required>{daily ? "일간 예산" : weekly ? "주간 예산" : "월 총예산"}</FieldLabel>
+      <FieldLabel htmlFor="budget-amount" required>{daily ? BUDGET_LABELS.daily : weekly ? BUDGET_LABELS.weekly : BUDGET_LABELS.monthly}</FieldLabel>
       <TextField id="budget-amount" required inputMode="numeric" value={amount} onChange={(event) => setAmount(event.target.value.replace(/\D/g, ""))} />
       <p className="font-numbers text-xl">{daily || weekly ? "이 달 배정 합계" : "주별 편성 합계"} {formatMoney(monthlyTotal)}원</p>
     </div>
@@ -46,7 +47,7 @@ function BudgetForm({ month, daily }: { month: string; daily: boolean }) {
       <SelectField id="week-start" value={weekStart} options={WEEKDAYS.map((day, index) => ({ value: String(index), label: day }))} onChange={(event) => setWeekStart(Number(event.target.value))} />
     </div>
     <FieldHint>{daily ? "하루 금액에 이 달의 날짜 수를 곱해 월 예산을 저장합니다." : weekly ? "주당 금액을 입력합니다. 월초·월말의 짧은 주는 날짜 비율로 계산합니다." : "월 총액을 이 달의 주별로 나눕니다. 월초·월말의 짧은 주는 날짜 비율로 배정합니다."} 초과 지출은 다음 주 예산에서 차감합니다.</FieldHint>
-    <PillButton type="submit" disabled={monthlyTotal <= 0 || monthlyTotal > 100_000_000 || parseAmount(groceries) > groceriesLimit}>{month} {daily ? "일간 예산" : weekly ? "주 예산" : "월 예산"} 저장</PillButton>
+    <PillButton type="submit" disabled={monthlyTotal <= 0 || monthlyTotal > 100_000_000 || parseAmount(groceries) > groceriesLimit}>{month} {daily ? BUDGET_LABELS.daily : weekly ? BUDGET_LABELS.weekly : BUDGET_LABELS.monthly} 저장</PillButton>
   </form>;
 }
 
@@ -57,7 +58,7 @@ function BudgetView({ initialMonth }: { initialMonth: string }) {
   const setting = monthSettings(pocket.data, month);
   return <div className="flex w-full min-w-0 max-w-content flex-col gap-5">
     <PeriodPicker date={month + "-01"} onChange={(date) => setMonth(date.slice(0, 7))} />
-    <ScreenTitle title={`${Number(month.slice(5))}월 ${daily ? "일간 예산" : pocket.data.mode === "weekly" ? "주간 예산" : "월간 예산"}`} subtitle={daily ? "하루에 쓸 금액을 입력하세요" : pocket.data.mode === "weekly" ? "주당 금액을 입력하세요" : "월 총액을 주별로 나눠 편성합니다"} />
+    <ScreenTitle title={`${Number(month.slice(5))}월 ${daily ? BUDGET_LABELS.daily : pocket.data.mode === "weekly" ? BUDGET_LABELS.weekly : BUDGET_LABELS.monthly}`} subtitle={daily ? "하루에 쓸 금액을 입력하세요" : pocket.data.mode === "weekly" ? "주당 금액을 입력하세요" : "월 총액을 주별로 나눠 편성합니다"} />
     <BudgetForm daily={daily} key={`${daily}-${month}-${pocket.data.mode}-${setting.budget}-${setting.groceries}`} month={month} />
     <PlanBudget key={month} month={month} />
   </div>;
