@@ -822,3 +822,23 @@ test("이달 소비는 카드·현금·고정비·할부를 한 번만 합산하
   assert.equal(december.fixedMonthEntries.find((item) => item.id === "fixed-card")!.amount, 30000);
   assert.equal(cashFlow(value, "2026-11", "2026-11-30").fixedCardMonth, 0);
 });
+
+
+test("월말 잔액은 전월 잔액과 당월 입출금으로 일치하며 전월에 받은 정산을 다시 차감하지 않는다", () => {
+  const value = data(); const finance = value.finance!;
+  finance.openingDate = "2026-11-01";
+  finance.openingBalance = 100000;
+  finance.incomes = [{id:"income",date:"2026-11-01",amount:30000,memo:"수입"}];
+  finance.savings = [{id:"saving",date:"2026-11-10",amount:20000,memo:"저축",direction:"deposit"}];
+  value.expenses = [{id:"card",date:"2026-11-05",amount:50000,category:"기타",memo:"정산 카드"}];
+  finance.payments.card = {gross:100000,split:2,method:"card",settled:true,settledDate:"2026-11-06"};
+  const november = cashFlow(value,"2026-11","2026-11-30");
+  const december = cashFlow(value,"2026-12","2026-11-30");
+  assert.equal(november.balance,160000);
+  assert.equal(december.monthOpeningBalance,november.balance);
+  assert.equal(december.receivedMonth,0);
+  assert.equal(december.cardSettlements,50000);
+  assert.equal(december.consumptionMonth,100000);
+  assert.equal(december.balance,60000);
+  for(const flow of [november,december]) assert.equal(flow.monthOpeningBalance+flow.incomeMonth+flow.receivedMonth-flow.consumptionMonth-flow.savingsMonthTransfer,flow.balance);
+});

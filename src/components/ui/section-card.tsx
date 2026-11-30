@@ -13,7 +13,7 @@ export function SectionCard({ title, action, summary, expanded, onToggle, collap
   return <section className="flex min-w-0 flex-col gap-3 rounded-xl border border-black-010 p-4">
     <div className="flex min-h-11 items-center justify-between gap-2">
       <h2 className="min-w-0 flex-1 text-sm font-semibold leading-150">{canToggle
-        ? <button type="button" className="w-full cursor-pointer py-2 text-left" aria-expanded={isExpanded} aria-controls={contentId} onClick={onToggle ?? (() => setOpen(!open))}>{title}</button>
+        ? <button type="button" className="flex w-full cursor-pointer items-center justify-between gap-3 py-2 text-left" aria-expanded={isExpanded} aria-controls={contentId} onClick={onToggle ?? (() => setOpen(!open))}>{title}<span aria-hidden="true" className={`text-[10px] text-black-030 transition-transform ${isExpanded ? "rotate-90" : ""}`}>▶</span></button>
         : title}</h2>
       {(!canToggle || isExpanded) && action}
     </div>

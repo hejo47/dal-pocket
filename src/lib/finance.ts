@@ -389,7 +389,7 @@ export function cashFlow(data: PocketData, month: string, asOf = todayInSeoul())
   const rangeEnd = backwards ? offsetDate(finance.openingDate, -1) : end;
   const inRange = (date: string) => date >= rangeStart && date <= rangeEnd;
   let cashOut = 0, cashMonth = 0, cardOut = 0, received = 0, receivable = 0, installments = 0, dueThisMonth = 0, futureCard = 0, installmentOutstanding = 0;
-  let cardSettlements = 0, payable = 0, repaymentOut = 0, repaidMonth = 0;
+  let cardSettlements = 0, receivedMonth = 0, payable = 0, repaymentOut = 0, repaidMonth = 0;
   for (const expense of data.expenses) {
     const payment = finance.payments[expense.id];
     const gross = payment?.gross ?? expense.amount;
@@ -416,6 +416,7 @@ export function cashFlow(data: PocketData, month: string, asOf = todayInSeoul())
         count += receipt.count;
         if (receipt.date <= end) paidAsOfEnd += portion;
         if (inRange(receipt.date)) received += portion;
+        if (receipt.date.slice(0, 7) === month) receivedMonth += portion;
       }
       if (expense.date <= end) receivable += total - paidAsOfEnd;
       if (expense.date <= end && payment.method === "card" && dueDate.slice(0, 7) === month) {
@@ -469,8 +470,11 @@ export function cashFlow(data: PocketData, month: string, asOf = todayInSeoul())
   const savingsTransfer = savings.filter((item) => inRange(item.date)).reduce((sum,item) => sum + (item.direction === "deposit" ? item.amount : -item.amount), 0) + scheduledSavingsOut;
   const netMovement = income + received - cashOut - cardOut - installments - fixedCashOut - savingsTransfer - repaymentOut;
   const balance = finance.openingBalance + (backwards ? -netMovement : netMovement);
+  const incomeMonth = finance.incomes.filter((entry) => entry.date.slice(0, 7) === month).reduce((sum, entry) => sum + entry.amount, 0);
+  const savingsMonthTransfer = savedMonth - withdrawnMonth + plannedSavingsMonth;
+  const monthOpeningBalance = balance - incomeMonth - receivedMonth + consumptionMonth + savingsMonthTransfer;
   const balanceAfterReceivables = balance + receivable;
   const shortfallAfterReceivables = Math.max(0, -balanceAfterReceivables);
   const availableBalance = balance - futureCard - installmentOutstanding - planned - payable;
-  return { consumptionMonth, cashMonth, fixedCardMonth, fixedMonthEntries, expectedSessionsMonth, expectedSessionsCashOut, savedMonth, withdrawnMonth, savingsBalance, savingsTransfer, scheduledSavingsOut, plannedSavingsMonth, fixedCashMonth, fixedCashOut, fixedCardOut, fixedMonth, fixedOut, monthSpent, availableBalance, installmentOutstanding, futureCard, balance, balanceAfterReceivables, shortfallAfterReceivables, income, cashOut, cardOut, received, receivable, payable, repaymentOut, repaidMonth, installmentMonth, cardBill, cardSettlements, dueThisMonth, planned, recommendedLimit: Math.max(0, Math.min(livingRemaining, availableBalance)) };
+  return { monthOpeningBalance, incomeMonth, receivedMonth, savingsMonthTransfer, consumptionMonth, cashMonth, fixedCardMonth, fixedMonthEntries, expectedSessionsMonth, expectedSessionsCashOut, savedMonth, withdrawnMonth, savingsBalance, savingsTransfer, scheduledSavingsOut, plannedSavingsMonth, fixedCashMonth, fixedCashOut, fixedCardOut, fixedMonth, fixedOut, monthSpent, availableBalance, installmentOutstanding, futureCard, balance, balanceAfterReceivables, shortfallAfterReceivables, income, cashOut, cardOut, received, receivable, payable, repaymentOut, repaidMonth, installmentMonth, cardBill, cardSettlements, dueThisMonth, planned, recommendedLimit: Math.max(0, Math.min(livingRemaining, availableBalance)) };
 }
