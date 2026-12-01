@@ -24,3 +24,14 @@ test("익명 요청은 기록을 읽거나 저장하거나 계정에 합칠 수 
   const claim = await fetch(new URL("/api/pocket/claim", url), { method: "POST", headers });
   assert.equal(claim.status, 410);
 });
+
+
+test("첫 세션 조회는 익명 계정을 노출하지 않고 응답을 캐시하지 않는다", { skip: !base }, async () => {
+  assert.ok(base);
+  const url = new URL(base);
+  assert.ok(["localhost", "127.0.0.1"].includes(url.hostname));
+  const response = await fetch(new URL("/api/session",url));
+  assert.equal(response.status,200);
+  assert.match(response.headers.get("cache-control") ?? "", /private.*no-store/);
+  assert.deepEqual(await response.json(),{accountId:null});
+});

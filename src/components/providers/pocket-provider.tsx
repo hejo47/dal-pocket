@@ -10,7 +10,7 @@ import type { BudgetMode, Category, Expense, FontPreferences, PocketData } from 
 import { getServerSnapshot, getSnapshot, loadServerCopy, retryCloud, subscribe, setPocketAccount, updatePocket as updateStoredPocket } from "@/lib/pocket-storage";
 import { createClient } from "@/lib/supabase/client";
 import { hasSupabaseAuthConfig } from "@/lib/supabase/config";
-import { startPocketAuth } from "@/lib/pocket-auth";
+import { readPocketSession, startPocketAuth } from "@/lib/pocket-auth";
 
 export type ExpenseDraft = { amount: string; category: Category; date: string; memo: string; payment?: Payment; splitInput?: string };
 type EditorState = { open: boolean; expenseId: string | null; draft: ExpenseDraft };
@@ -165,10 +165,11 @@ export function PocketProvider({ children }: { children: ReactNode }) {
   const auth = useRef<ReturnType<typeof startPocketAuth> | null>(null);
   useEffect(() => {
     if (!hasSupabaseAuthConfig) return;
-    auth.current = startPocketAuth(createClient().auth, (account) => {
+    const client = createClient();
+    auth.current = startPocketAuth({ getSession: readPocketSession, onAuthStateChange: (callback) => client.auth.onAuthStateChange(callback) }, (account) => {
       setPocketAccount(account);
       setAuthState(account ? "signed-in" : "signed-out");
-    }, () => setAuthState("error"));
+    }, () => setAuthState("error"), 18000);
     return () => { auth.current?.dispose(); auth.current = null; };
   }, []);
   const retryAuth = useCallback(() => { setAuthState("checking"); auth.current?.retry(); }, []);

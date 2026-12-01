@@ -17,9 +17,10 @@ export function SectionCard({ title, action, summary, expanded, onToggle, collap
       <h2 className="min-w-0 flex-1 text-sm font-semibold leading-150">{canToggle
         ? <button type="button" className="flex w-full cursor-pointer items-center justify-between gap-3 py-2 text-left" aria-expanded={isExpanded} aria-controls={contentId} onClick={onToggle ?? (() => setOpen(!open))}>{title}<IconContainer size="sm" className={`text-black-030 transition-transform ${isExpanded ? "rotate-180" : ""}`}><ChevronDown aria-hidden="true" /></IconContainer></button>
         : title}</h2>
-      {(!canToggle || isExpanded) && action}
+      {!canToggle && action}
     </div>
     <div id={contentId} hidden={!isExpanded} className={isExpanded ? "flex min-w-0 flex-col gap-3" : undefined}>
+      {canToggle && action && <div className="flex justify-end">{action}</div>}
       {summary && <div className="flex flex-col gap-1">
         <p className="text-xs leading-150 text-black-030">{summary.label}</p>
         <p className="font-numbers text-2xl font-semibold leading-140">{formatMoney(summary.amount)}<span className="text-sm font-medium">원</span></p>
