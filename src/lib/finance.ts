@@ -367,17 +367,37 @@ export function fixedCharges(item: FixedExpense, start: string, end: string) {
   }
   return dates;
 }
-export function fixedOutflowsForMonth(data: PocketData, month: string, asOf = todayInSeoul()) {
+export function fixedOutflowsForMonth(data: PocketData, month: string, asOf = todayInSeoul(), fromDate?: string) {
   const finance = financeOf(data);
   const end = getPeriod("monthly", 1, month + "-01").end;
   return (finance.fixedExpenses ?? []).filter((item) => item.kind !== "savings").flatMap((item) => {
     const method = item.method ?? "cash";
     const start = method === "card" ? nextMonth(month, -3) + "-01" : month + "-01";
-    const inMonth = (date: string) => (method === "card" ? cardPaymentDate(finance, date) : date).slice(0, 7) === month;
-    const actual = fixedCharges(item, start, end).filter(inMonth).length * item.amount;
+    const inMonth = (date: string) => {
+      const due = method === "card" ? cardPaymentDate(finance, date) : date;
+      return due.slice(0, 7) === month && (!fromDate || due >= fromDate);
+    };
+    const actual = fixedCharges(item, start, end).filter((date) => inMonth(date) && !(fromDate && method === "cash" && (item.cadence === "sessions" || item.kind === "utilities") && date <= asOf)).length * item.amount;
     const expected = sessionForecast(item, start, end, asOf).filter(inMonth).length * item.amount;
     return actual + expected > 0 ? [{ id: item.id, memo: item.memo, method, amount: actual + expected, expected }] : [];
   });
+}
+export function monthlyOutlook(data: PocketData, month: string, asOf = todayInSeoul()) {
+  const finance = financeOf(data);
+  const recorded = data.expenses.filter((expense) => expense.date.slice(0, 7) === month && expense.date <= asOf);
+  const cards = data.expenses.filter((expense) => {
+    const payment = finance.payments[expense.id];
+    const due = cardPaymentDate(finance, expense.date);
+    return payment?.method === "card" && payment.paidBy !== "other" && due.slice(0, 7) === month && due >= asOf;
+  });
+  const card = cards.reduce((sum, expense) => sum + finance.payments[expense.id].gross, 0);
+  const cardSettlements = cards.reduce((sum, expense) => sum + settlementSummary(finance.payments[expense.id], expense.amount, asOf).receivedAmount, 0);
+  const fixedEntries = fixedOutflowsForMonth(data, month, asOf, asOf);
+  const fixedCash = fixedEntries.filter((entry) => entry.method === "cash").reduce((sum, entry) => sum + entry.amount, 0);
+  const fixedCard = fixedEntries.filter((entry) => entry.method === "card").reduce((sum, entry) => sum + entry.amount, 0);
+  const installmentDate = month + "-" + String(Math.min(finance.billingDay, monthDays(month))).padStart(2, "0");
+  const installments = installmentDate >= asOf ? finance.installments.reduce((sum, item) => sum + installmentDue(item, month), 0) : 0;
+  return { consumed: sumExpenses(recorded), count: recorded.length, card, cardSettlements, fixedEntries, fixedCash, fixedCard, installments, pending: card + fixedCash + fixedCard + installments };
 }
 export function cashFlow(data: PocketData, month: string, asOf = todayInSeoul()) {
   const finance = financeOf(data);
@@ -455,7 +475,7 @@ export function cashFlow(data: PocketData, month: string, asOf = todayInSeoul())
   const fixedCashMonth = fixedTotal(data, month + "-01", end, false, "cash") + expectedSessionTotal(data, month + "-01", end, asOf, "cash");
   const fixedMonthEntries = fixedOutflowsForMonth(data, month, asOf);
   const fixedCardMonth = fixedMonthEntries.filter((item) => item.method === "card").reduce((sum, item) => sum + item.amount, 0);
-  const consumptionMonth = cashMonth + dueThisMonth + fixedCashMonth + installmentMonth + repaidMonth;
+  const outflowMonth = cashMonth + dueThisMonth + fixedCashMonth + installmentMonth + repaidMonth;
   const fixedCashOut = fixedTotal(data, rangeStart, rangeEnd, false, "cash") + expectedSessionsCashOut;
   const fixedOut = fixedCashOut + fixedCardOut;
   const livingRemaining = monthSettings(data, month).budget - monthSpent - planned - fixedTotal(data, month + "-01", end, true);
@@ -472,9 +492,9 @@ export function cashFlow(data: PocketData, month: string, asOf = todayInSeoul())
   const balance = finance.openingBalance + (backwards ? -netMovement : netMovement);
   const incomeMonth = finance.incomes.filter((entry) => entry.date.slice(0, 7) === month).reduce((sum, entry) => sum + entry.amount, 0);
   const savingsMonthTransfer = savedMonth - withdrawnMonth + plannedSavingsMonth;
-  const monthOpeningBalance = balance - incomeMonth - receivedMonth + consumptionMonth + savingsMonthTransfer;
+  const monthOpeningBalance = balance - incomeMonth - receivedMonth + outflowMonth + savingsMonthTransfer;
   const balanceAfterReceivables = balance + receivable;
   const shortfallAfterReceivables = Math.max(0, -balanceAfterReceivables);
   const availableBalance = balance - futureCard - installmentOutstanding - planned - payable;
-  return { monthOpeningBalance, incomeMonth, receivedMonth, savingsMonthTransfer, consumptionMonth, cashMonth, fixedCardMonth, fixedMonthEntries, expectedSessionsMonth, expectedSessionsCashOut, savedMonth, withdrawnMonth, savingsBalance, savingsTransfer, scheduledSavingsOut, plannedSavingsMonth, fixedCashMonth, fixedCashOut, fixedCardOut, fixedMonth, fixedOut, monthSpent, availableBalance, installmentOutstanding, futureCard, balance, balanceAfterReceivables, shortfallAfterReceivables, income, cashOut, cardOut, received, receivable, payable, repaymentOut, repaidMonth, installmentMonth, cardBill, cardSettlements, dueThisMonth, planned, recommendedLimit: Math.max(0, Math.min(livingRemaining, availableBalance)) };
+  return { monthOpeningBalance, incomeMonth, receivedMonth, savingsMonthTransfer, outflowMonth, cashMonth, fixedCardMonth, fixedMonthEntries, expectedSessionsMonth, expectedSessionsCashOut, savedMonth, withdrawnMonth, savingsBalance, savingsTransfer, scheduledSavingsOut, plannedSavingsMonth, fixedCashMonth, fixedCashOut, fixedCardOut, fixedMonth, fixedOut, monthSpent, availableBalance, installmentOutstanding, futureCard, balance, balanceAfterReceivables, shortfallAfterReceivables, income, cashOut, cardOut, received, receivable, payable, repaymentOut, repaidMonth, installmentMonth, cardBill, cardSettlements, dueThisMonth, planned, recommendedLimit: Math.max(0, Math.min(livingRemaining, availableBalance)) };
 }

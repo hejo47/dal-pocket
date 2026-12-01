@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createDemoData, getCalendarMonth, getPeriod, offsetDate } from "../src/lib/pocket.ts";
-import { allocatedBudget, cashFlow, dailySpendingAllowance, settlementSummary, unsettledExpenses, resizeSettlements, fixedDueDate, fixedTotal, foodBudgetSummary, emptyFinance, financeSummary, installmentDue, isFinance, monthSettings, planSummary, linkPlanExpenses, dailyBudgetStatus, payableSummary, resizeRepayments, changeSessionStart, installmentSummary, changeSessionRecordDate, settlementCarryover, linkFixedSaving, fixedSavingForMonth, completeFixedSaving, fixedOutflowsForMonth, sessionSchedule, sessionForecast, expectedSessionTotal } from "../src/lib/finance.ts";
+import { allocatedBudget, cashFlow, dailySpendingAllowance, settlementSummary, unsettledExpenses, resizeSettlements, fixedDueDate, fixedTotal, foodBudgetSummary, emptyFinance, financeSummary, installmentDue, isFinance, monthSettings, planSummary, linkPlanExpenses, dailyBudgetStatus, payableSummary, resizeRepayments, changeSessionStart, installmentSummary, changeSessionRecordDate, settlementCarryover, linkFixedSaving, fixedSavingForMonth, completeFixedSaving, monthlyOutlook, fixedOutflowsForMonth, sessionSchedule, sessionForecast, expectedSessionTotal } from "../src/lib/finance.ts";
 function markGroceries(value: ReturnType<typeof data>, ids: string[]) {
   for (const id of ids) {
     const expense = value.expenses.find((item) => item.id === id)!;
@@ -818,7 +818,7 @@ test("이달 소비는 카드·현금·고정비·할부를 한 번만 합산하
   assert.equal(december.dueThisMonth, 130000);
   assert.equal(december.cardSettlements, 50000);
   assert.equal(december.cashMonth, 10000);
-  assert.equal(december.consumptionMonth, 210000);
+  assert.equal(december.outflowMonth, 210000);
   assert.equal(december.fixedMonthEntries.find((item) => item.id === "fixed-card")!.amount, 30000);
   assert.equal(cashFlow(value, "2026-11", "2026-11-30").fixedCardMonth, 0);
 });
@@ -838,9 +838,9 @@ test("월말 잔액은 전월 잔액과 당월 입출금으로 일치하며 전�
   assert.equal(december.monthOpeningBalance,november.balance);
   assert.equal(december.receivedMonth,0);
   assert.equal(december.cardSettlements,50000);
-  assert.equal(december.consumptionMonth,100000);
+  assert.equal(december.outflowMonth,100000);
   assert.equal(december.balance,60000);
-  for(const flow of [november,december]) assert.equal(flow.monthOpeningBalance+flow.incomeMonth+flow.receivedMonth-flow.consumptionMonth-flow.savingsMonthTransfer,flow.balance);
+  for(const flow of [november,december]) assert.equal(flow.monthOpeningBalance+flow.incomeMonth+flow.receivedMonth-flow.outflowMonth-flow.savingsMonthTransfer,flow.balance);
 });
 
 
@@ -860,4 +860,35 @@ test("월별 고정비 내역 합계와 분석의 현금·카드 고정비 합�
   }
   assert.equal(fixedOutflowsForMonth(value,"2026-11","2026-11-30").reduce((sum,item)=>sum+item.amount,0),50000);
   assert.equal(fixedOutflowsForMonth(value,"2026-12","2026-11-30").reduce((sum,item)=>sum+item.amount,0),90000);
+});
+
+
+test("12월 1일 소비는 등록 지출만, 출금 예정은 전월 카드·당월 고정비·할부로 분리한다", () => {
+  const value = data(); const finance = value.finance!;
+  finance.openingDate = "2026-11-01";
+  finance.billingDay = 15; finance.closingDay = 31; finance.billingOffset = 1;
+  value.expenses = [{id:"nov-card",date:"2026-11-10",amount:100000,category:"기타",memo:"전월 카드"}];
+  finance.payments["nov-card"] = {gross:100000,split:1,method:"card",settled:false,settledDate:"2026-11-10"};
+  finance.fixedExpenses = [{id:"rent",date:"2026-11-12",amount:50000,memo:"월세",method:"cash"}];
+  finance.installments = [{id:"installment",date:"2026-12-01",amount:60000,months:3,memo:"할부"}];
+  const first = monthlyOutlook(value,"2026-12","2026-12-01");
+  assert.equal(first.consumed,0); assert.equal(first.count,0);
+  assert.equal(first.card,100000); assert.equal(first.fixedCash,50000); assert.equal(first.installments,20000);
+  assert.equal(first.pending,170000);
+  value.expenses.push({id:"dec-card",date:"2026-12-02",amount:20000,category:"기타",memo:"12월 소비"});
+  finance.payments["dec-card"] = {gross:40000,split:2,method:"card",settled:false,settledDate:"2026-12-02"};
+  const second = monthlyOutlook(value,"2026-12","2026-12-02");
+  assert.equal(second.consumed,20000); assert.equal(second.count,1); assert.equal(second.pending,170000);
+  assert.equal(monthlyOutlook(value,"2026-12","2026-12-16").pending,0);
+  assert.equal(monthlyOutlook(value,"2026-11","2026-12-01").pending,0);
+  assert.equal(monthlyOutlook(value,"2027-01","2026-12-02").consumed,0);
+});
+
+test("출금 예정의 고정비에는 실제 현금 결제를 기록한 학원비를 다시 넣지 않는다", () => {
+  const value = data();
+  value.finance!.fixedExpenses = [{id:"class",date:"2026-12-01",amount:160000,memo:"학원",method:"cash",cadence:"sessions",sessionsPerPayment:4,paymentDates:["2026-12-01"],sessionDates:[],sessionIntervalDays:7,nextSessionDate:"2026-12-02"}];
+  const result = monthlyOutlook(value,"2026-12","2026-12-01");
+  assert.equal(result.fixedCash,160000);
+  assert.equal(result.fixedEntries[0].expected,160000);
+  assert.equal(cashFlow(value,"2026-12","2026-12-01").fixedCashMonth,320000);
 });

@@ -1,5 +1,7 @@
 "use client";
 
+import Link from "next/link";
+import { FinanceSummaryCard } from "@/components/ui/finance-summary-card";
 import { SectionCard } from "@/components/ui/section-card";
 import { Plus, Settings2 } from "lucide-react";
 import { IconButton } from "@/components/ui/icon-button";
@@ -20,7 +22,7 @@ import { DateField, FieldLabel, FieldHint, TextField, SelectField } from "@/comp
 import { RecordRemoveButton } from "@/components/ui/record-remove-button";
 import { PillButton } from "@/components/ui/pill-button";
 import { ScreenTitle, PageSkeleton } from "@/components/ui/screen-title";
-import { financeOf, cashFlow, installmentDue, nextMonth, settlementCarryover } from "@/lib/finance";
+import { financeOf, cashFlow, installmentDue, nextMonth, settlementCarryover, monthlyOutlook } from "@/lib/finance";
 import type { Finance } from "@/lib/finance";
 import { formatMoney, isDateKey, parseAmount, validAmount } from "@/lib/pocket";
 function FinanceView({ initialMonth }: { initialMonth: string }) {
@@ -32,6 +34,7 @@ function FinanceView({ initialMonth }: { initialMonth: string }) {
  const [registerOpen, setRegisterOpen] = useState(false);
  const [settingsOpen, setSettingsOpen] = useState(false);
  const flow = cashFlow(pocket.data,month);
+ const outlook = monthlyOutlook(pocket.data, month, pocket.today);
  const pending = settlementCarryover(pocket.data, month);
  const shortfall = Math.max(0, -(flow.balance + pending.receivable));
  const followingMonth = nextMonth(month);
@@ -39,43 +42,44 @@ function FinanceView({ initialMonth }: { initialMonth: string }) {
  function save(next: Finance) { pocket.saveFinance(next); }
  return <div className="flex w-full min-w-0 max-w-content flex-col gap-6"><ScreenTitle title="지출 분석·현금 흐름" subtitle="선택한 달의 수입과 지출" action={<IconButton label="현금·카드 설정" onClick={() => setSettingsOpen(true)}><Settings2 /></IconButton>} />
     <PeriodPicker date={month + "-01"} onChange={(date) => setMonth(date.slice(0, 7))} />
- <section className="flex flex-col gap-4 rounded-xl border border-black-010 p-4">
+ <FinanceSummaryCard title="이달 소비" amount={outlook.consumed}>
+   <div className="flex items-center justify-between gap-3 text-xs text-black-030"><span>지출 {outlook.count}건</span><Link className="py-1 underline underline-offset-4" href={`/expenses?month=${month}`}>소비 내역</Link></div>
+   <dl className="border-t border-black-010"><MoneyRow label="이달 수입" amount={flow.incomeMonth} /></dl>
+ </FinanceSummaryCard>
+ <FinanceSummaryCard title="나갈 예정" amount={outlook.pending} tone="forecast">
    <dl>
-     <MoneyRow label="이달 수입" amount={finance.incomes.filter((entry) => entry.date.slice(0, 7) === month).reduce((sum, entry) => sum + entry.amount, 0)} />
-     <MoneyRow label={<span className="font-semibold text-black-100">이달 소비</span>} amount={flow.consumptionMonth} />
-     <MoneyRow label="카드값" amount={flow.dueThisMonth - flow.fixedCardMonth} note={`받은 정산 ${formatMoney(flow.cardSettlements)}원`} />
+     <MoneyRow label="카드값" amount={outlook.card} note={`받은 정산 ${formatMoney(outlook.cardSettlements)}원`} />
      <MoneyRow label="받을 정산" amount={pending.receivable} nested />
-     <MoneyRow label="현금 지출" amount={flow.cashMonth} />
      <MoneyRow label={<span className="inline-flex items-center">고정비용<InfoPopover label="고정비용 내역">
        <p className="font-semibold text-black-100">고정비용</p>
-       <dl>{flow.fixedMonthEntries.map((entry) => <MoneyRow key={entry.id} label={<span>{entry.memo}<span className="ml-1 text-xs">{entry.method === "card" ? "카드" : "현금"}{entry.expected > 0 ? " · 예상" : ""}</span></span>} amount={entry.amount} />)}</dl>
-       {!flow.fixedMonthEntries.length && <p>등록된 내역이 없습니다.</p>}
-     </InfoPopover></span>} amount={flow.fixedCashMonth + flow.fixedCardMonth} />
-     <MoneyRow label="현금" amount={flow.fixedCashMonth} nested />
-     <MoneyRow label="카드" amount={flow.fixedCardMonth} nested />
+       <dl>{outlook.fixedEntries.map((entry) => <MoneyRow key={entry.id} label={<span>{entry.memo}<span className="ml-1 text-xs">{entry.method === "card" ? "카드" : "현금"}{entry.expected > 0 ? " · 예상" : ""}</span></span>} amount={entry.amount} />)}</dl>
+       {!outlook.fixedEntries.length && <p>예정된 내역이 없습니다.</p>}
+     </InfoPopover></span>} amount={outlook.fixedCash + outlook.fixedCard} />
+     <MoneyRow label="현금" amount={outlook.fixedCash} nested />
+     <MoneyRow label="카드" amount={outlook.fixedCard} nested />
    </dl>
-   <div><h3 className="text-sm font-semibold">할부</h3><dl>
-     <MoneyRow label="이달" amount={flow.installmentMonth} nested />
+   <div className="border-t border-black-010 pt-4"><h3 className="text-sm font-semibold">할부</h3><dl>
+     <MoneyRow label="이달" amount={outlook.installments} nested />
      <MoneyRow label="다음 달" amount={nextInstallment} nested />
      <MoneyRow label="남은 원금" amount={flow.installmentOutstanding} nested />
    </dl></div>
-   <dl><MoneyRow label="보낸 정산" amount={flow.repaidMonth} /></dl>
-   <dl className="border-t border-black-010"><MoneyRow label={flow.monthOpeningBalance < 0 ? "전월 부족액" : "전월 잔액"} amount={Math.abs(flow.monthOpeningBalance)} /></dl>
-   <div className="flex flex-col gap-2 border-t border-black-010 pt-4">
-     <div className="flex items-center"><h2 className="text-sm font-semibold">{Number(month.slice(5))}월 월말 예상 현금 잔액</h2><InfoPopover label="현금 잔액 내역"><dl>
-       <MoneyRow label="전월말 현금 잔액" amount={flow.monthOpeningBalance} />
+ </FinanceSummaryCard>
+ <FinanceSummaryCard title={`${Number(month.slice(5))}월 월말 예상 현금 잔액`} amount={finance.openingDate === "2000-01-01" ? null : flow.balance} tone="balance" action={<InfoPopover label="현금 잔액 내역"><dl>
+       <MoneyRow label="전월말 현금 잔액" amount={flow.monthOpeningBalance} balance />
        <MoneyRow label="이달 수입" amount={flow.incomeMonth} />
        <MoneyRow label="이달 받은 정산" amount={flow.receivedMonth} />
-       <MoneyRow label="이달 출금" amount={-flow.consumptionMonth} />
+       <MoneyRow label="이달 출금" amount={-flow.outflowMonth} />
        <MoneyRow label="이달 순저축" amount={-flow.savingsMonthTransfer} />
-       <MoneyRow label="월말 예상 현금 잔액" amount={flow.balance} />
-     </dl></InfoPopover></div>
+       <MoneyRow label="월말 예상 현금 잔액" amount={flow.balance} balance />
+     </dl></InfoPopover>}>
+   <dl><MoneyRow label={flow.monthOpeningBalance < 0 ? "전월 부족액" : "전월 잔액"} amount={flow.monthOpeningBalance} balance /></dl>
+
      {finance.openingDate === "2000-01-01" ? <p className="text-xs text-red-2">제목 옆 설정 아이콘에서 시작 잔액과 기준일을 먼저 저장해주세요.</p> : <>
-       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1"><p className={"font-numbers text-3xl " + (flow.balance < 0 ? "text-red-2" : "text-black-100")}>{formatMoney(flow.balance)}원</p><span className="font-numbers text-xs text-black-030">미수금 {formatMoney(pending.receivable)}원</span></div>
+       <p className="font-numbers text-xs text-black-030">미수금 {formatMoney(pending.receivable)}원</p>
        <p className="text-xs text-black-030">미수금 제외 금액 <span className="font-numbers font-semibold">{formatMoney(shortfall)}원</span></p>
      </>}
-   </div>
- </section>
+
+ </FinanceSummaryCard>
  <SettlementCarryover month={month} key={`settlements-${month}`} />
  <SpendingBreakdown month={month} />
  <div id="savings" className="scroll-mt-4"><SavingsSection month={month} key={`savings-${month}`} /></div>
