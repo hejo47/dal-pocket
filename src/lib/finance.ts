@@ -267,13 +267,14 @@ export function financeSummary(data: PocketData, period: Period, asOf?: string) 
   const future = Boolean(asOf && period.start > asOf);
   const carried = future ? 0 : period.mode === "weekly" ? Math.max(0, priorDebt + priorSpent + priorFixed - priorAllocation) : priorDebt;
   const carriedIn = !future && period.mode === "weekly" ? Math.max(0, priorAllocation - priorDebt - priorSpent - priorFixed) : 0;
-  const budget = Math.max(0, allocatedBudget(data, period) + carriedIn - carried);
+  const baseBudget = allocatedBudget(data, period);
+  const budget = Math.max(0, baseBudget + carriedIn - carried);
   const regularSpent = sumExpenses(data.expenses.filter((expense) => expense.date >= period.start && expense.date <= period.end));
   const fixedSpent = fixedTotal(data, period.start, period.end);
   const spent = regularSpent + fixedTotal(data, period.start, period.end, true);
   const remaining = budget - spent;
   const reserved = financeOf(data).plans.filter((plan) => plan.date >= period.start && plan.date <= period.end && !planSummary(data, plan, period.end).completed).reduce((sum, plan) => sum + plan.amount, 0);
-  return { carriedIn, regularSpent, fixedSpent, budget, spent, remaining, carried, reserved, usedPercent: budget ? Math.round(spent / budget * 100) : spent ? 100 : 0, dailyAvailable: Math.max(0, Math.floor((remaining - reserved) / period.remainingDays)), dailyAverage: Math.floor(spent / period.elapsedDays) };
+  return { baseBudget, carriedIn, regularSpent, fixedSpent, budget, spent, remaining, carried, reserved, usedPercent: budget ? Math.round(spent / budget * 100) : spent ? 100 : 0, dailyAvailable: Math.max(0, Math.floor((remaining - reserved) / period.remainingDays)), dailyAverage: Math.floor(spent / period.elapsedDays) };
 }
 export function dailySpendingAllowance(data: PocketData, date: string, asOf?: string) {
   const week = getPeriod("weekly", data.weekStartsOn, date);

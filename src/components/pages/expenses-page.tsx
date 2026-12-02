@@ -37,9 +37,9 @@ function ExpenseResults({ month, initialDate, initialCategory, initialDirection,
   const [viewDate, setViewDate] = useState<string | null>(null);
   if (!pocket.ready) return <PageSkeleton />;
   const monthDate = month ? `${month}-01` : "";
-  const linkedMonth = isDateKey(monthDate) && monthDate <= pocket.today;
+  const linkedMonth = isDateKey(monthDate);
   const mode = linkedMonth ? "monthly" : pocket.data.mode;
-  const selectedDate = viewDate ?? (linkedMonth ? monthDate : isDateKey(initialDate) && initialDate <= pocket.today ? initialDate : pocket.today);
+  const selectedDate = viewDate ?? (linkedMonth ? monthDate : isDateKey(initialDate) ? initialDate : pocket.today);
   const categories: readonly string[] = masked ? CATEGORIES : pocket.data.categories;
   const requestedCategory = categoryOverride ?? initialCategory;
   const category = requestedCategory === "전체" || (requestedCategory && categories.includes(requestedCategory))
@@ -76,7 +76,7 @@ function ExpenseResults({ month, initialDate, initialCategory, initialDirection,
 
   return <div className="flex w-full max-w-content flex-col gap-6">
     <ScreenTitle title="지출 내역" />
-    <PeriodPicker mode={daily ? "daily" : mode} date={selectedDate} maxDate={pocket.today} weekStartsOn={pocket.data.weekStartsOn} onChange={setViewDate} />
+    <PeriodPicker mode={daily ? "daily" : mode} date={selectedDate} weekStartsOn={pocket.data.weekStartsOn} onChange={setViewDate} />
     <section className="flex flex-col gap-3" aria-label="카테고리">
       <div className="flex items-center justify-between gap-2">
         <h2 className="text-sm leading-150">카테고리</h2>

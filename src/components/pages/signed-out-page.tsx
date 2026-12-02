@@ -25,7 +25,7 @@ export function SignedOutPage({ pathname, checking }: { pathname: string; checki
 
   return <div className="flex w-full max-w-content flex-col gap-6">
     <ScreenTitle title={screen?.title ?? "달주머니"} />
-    {screen && <PeriodPicker date={date} onChange={setSelected} maxDate={pathname === "/analysis" ? today : undefined} />}
+    {screen && <PeriodPicker date={date} onChange={setSelected} />}
     {calendar ? <section aria-label="날짜별 지출" className="flex flex-col gap-4 rounded-xl bg-black-002 p-3">
       <div className="grid grid-cols-7 gap-1 text-center text-xs text-black-030">
         {Array.from({ length: 7 }, (_, i) => WEEKDAYS[(data.weekStartsOn + i) % 7]).map((day) => <span key={day}>{day.slice(0, 1)}</span>)}

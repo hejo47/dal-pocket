@@ -892,3 +892,24 @@ test("출금 예정의 고정비에는 실제 현금 결제를 기록한 학원�
   assert.equal(result.fixedEntries[0].expected,160000);
   assert.equal(cashFlow(value,"2026-12","2026-12-01").fixedCashMonth,320000);
 });
+
+
+test("이전 달 초과로 적용 예산이 0원이 되어도 원래 주간 배정액을 보존한다", () => {
+  const value = data();
+  value.finance!.months = {"2026-11":{budget:471429,groceries:15000},"2026-12":{budget:531429,groceries:15000}};
+  value.expenses = [
+    {id:"nov",date:"2026-11-30",amount:601501,category:"기타",memo:"11월"},
+    {id:"dec",date:"2026-12-02",amount:153767,category:"기타",memo:"12월"},
+  ];
+  const period = getPeriod("weekly",1,"2026-12-02");
+  assert.equal(period.start,"2026-12-01"); assert.equal(period.end,"2026-12-06");
+  const summary = financeSummary(value,period,"2026-12-02");
+  assert.equal(summary.baseBudget,102857);
+  assert.equal(summary.carried,130072);
+  assert.equal(summary.budget,0);
+  assert.equal(summary.spent,153767);
+  assert.equal(summary.remaining,-153767);
+  const tomorrow = dailySpendingAllowance(value,"2026-12-03","2026-12-02");
+  assert.equal(tomorrow.available,0);
+  assert.equal(tomorrow.days,4);
+});

@@ -48,10 +48,9 @@ function ModeButtons({ linkedMonth }: { linkedMonth?: string }) {
 }
 
 function ExpenseModeButtons() {
-  const { today } = usePocket();
   const month = useSearchParams().get("month") ?? "";
   const date = month + "-01";
-  return <ModeButtons linkedMonth={isDateKey(date) && date <= today ? month : undefined} />;
+  return <ModeButtons linkedMonth={isDateKey(date) ? month : undefined} />;
 }
 
 export function AppShell({ children }: { children: ReactNode }) {
