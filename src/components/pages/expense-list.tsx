@@ -10,19 +10,19 @@ import { formatMoney, shortDate, sumExpenses } from "@/lib/pocket";
 import type { Payment } from "@/lib/finance";
 import type { Expense } from "@/lib/pocket";
 
-const expenseCard = "flex w-full items-center gap-3 rounded-xl border border-black-010 bg-black-002 px-3 py-4";
+const expenseCard = "flex w-full items-center gap-3 rounded-[var(--radius-ui)] border border-black-010 bg-black-002 px-3 py-4";
 
 function PaymentDetails({ payment, ownAmount }: { payment: Payment; ownAmount: number }) {
   if (payment.paidBy === "other") {
     const summary = payableSummary(payment, ownAmount);
     return <>
-      <span className="text-xs leading-150 text-black-030">다른 사람 결제 · 총 {formatMoney(payment.gross)}원 ÷ {payment.split}명</span>
+      <span className="text-xs leading-150 text-black-030">다른 사람 결제 · 총 {formatMoney(payment.gross)}원 · {payment.split}명{payment.shares ? " · 금액 직접 입력" : " 균등"}</span>
       <span className="text-xs leading-150 text-black-030">{summary.outstanding > 0 ? `보낼 정산 ${formatMoney(summary.outstanding)}원` : `송금 완료 · ${formatMoney(summary.sentAmount)}원`}</span>
     </>;
   }
   const summary = settlementSummary(payment, ownAmount);
   return <>
-    <span className="text-xs leading-150 text-black-030">{payment.method === "card" ? "신용카드" : "현금·체크"} · 총 {formatMoney(payment.gross)}원 ÷ {payment.split}명{payment.split > 1 ? ` · 정산 ${summary.count}/${summary.people}명 받음` : ""}</span>
+    <span className="text-xs leading-150 text-black-030">{payment.method === "card" ? "신용카드" : "현금·체크"} · 총 {formatMoney(payment.gross)}원 · {payment.split}명{payment.shares ? " · 금액 직접 입력" : " 균등"}{payment.split > 1 ? ` · 정산 ${summary.count}/${summary.people}명 받음` : ""}</span>
     {payment.split > 1 && <span className="text-xs leading-150 text-black-030">받을 금액 {formatMoney(summary.outstanding)}원</span>}
   </>;
 }

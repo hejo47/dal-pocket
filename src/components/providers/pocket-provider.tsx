@@ -4,7 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, us
 import type { ReactNode } from "react";
 
 import { CATEGORIES, getPeriod, getPeriodExpenses, todayInSeoul } from "@/lib/pocket";
-import { financeOf, financeSummary, linkPlanExpenses } from "@/lib/finance";
+import { financeOf, financeSummary, linkPlanExpenses, paymentOwnAmount } from "@/lib/finance";
 import type { Finance, Payment } from "@/lib/finance";
 import type { BudgetMode, Category, Expense, FontPreferences, PocketData } from "@/lib/pocket";
 import { getServerSnapshot, getSnapshot, loadServerCopy, retryCloud, subscribe, setPocketAccount, updatePocket as updateStoredPocket } from "@/lib/pocket-storage";
@@ -12,7 +12,7 @@ import { createClient } from "@/lib/supabase/client";
 import { hasSupabaseAuthConfig } from "@/lib/supabase/config";
 import { readPocketSession, startPocketAuth } from "@/lib/pocket-auth";
 
-export type ExpenseDraft = { amount: string; category: Category; date: string; memo: string; payment?: Payment; splitInput?: string };
+export type ExpenseDraft = { amount: string; category: Category; date: string; memo: string; payment?: Payment; splitInput?: string; shareInputs?: string[] };
 type EditorState = { open: boolean; expenseId: string | null; draft: ExpenseDraft };
 type Notice = { message: string; action?: { label: string; onClick: () => void } } | null;
 const emptyDraft = (today: string, category: string = CATEGORIES[0]): ExpenseDraft => ({ amount: "", category, date: today, memo: "", payment: { gross: 0, split: 1, method: "card", settled: false, settledDate: today } });
@@ -120,11 +120,12 @@ function usePocketController(snapshot: ReturnType<typeof getSnapshot>) {
   }
   function saveExpense(amount: number) {
     const { expenseId, draft } = editor;
-    const expense: Expense = { id: expenseId ?? crypto.randomUUID(), amount: Math.ceil(amount / (draft.payment?.split ?? 1)), category: draft.category, date: draft.date, memo: draft.memo.trim() };
+    const expense: Expense = { id: expenseId ?? crypto.randomUUID(), amount: paymentOwnAmount({gross: amount, split: draft.payment?.split ?? 1, shares:draft.payment?.shares}), category: draft.category, date: draft.date, memo: draft.memo.trim() };
     const persisted = updatePocket((current) => {
       const finance = financeOf(current);
       finance.payments = { ...finance.payments, [expense.id]: { gross: amount, split: 1, method: "card", settled: false, settledDate: today, ...draft.payment } };
       finance.payments[expense.id].gross = amount;
+      finance.payments[expense.id].groceries = draft.category === "식비" && Boolean(draft.payment?.groceries);
       if (expenseId) return { ...current, finance, expenses: current.expenses.map((item) => item.id === expenseId ? expense : item) };
       return { ...current, finance, isDemo: false, expenses: [expense, ...(current.isDemo ? [] : current.expenses)] };
     });

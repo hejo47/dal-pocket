@@ -33,7 +33,7 @@ const modes = ["daily", "weekly", "monthly"] as const;
 function ModeButtons({ linkedMonth }: { linkedMonth?: string }) {
   const pocket = usePocket();
   const activeMode = linkedMonth ? "monthly" : pocket.dailyView ? "daily" : pocket.data.mode;
-  return <div className="flex gap-1 rounded-lg bg-black-002 p-1" aria-label="예산 관리 단위">
+  return <div className="flex gap-1 rounded-[var(--radius-ui)] bg-black-002 p-1" aria-label="예산 관리 단위">
     {modes.map((mode) => <PillButton key={mode} variant={activeMode === mode ? "filled" : "ghost"} className="flex-1"
       aria-pressed={activeMode === mode} disabled={!pocket.ready} onClick={() => {
         if (linkedMonth) {
@@ -59,6 +59,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [planOpen, setPlanOpen] = useState(false);
   const signedIn = pocket.authState === "signed-in";
   const checkingAuth = pocket.authState === "checking";
+  const localExpensePreview = process.env.NODE_ENV === "development" && pathname === "/dev/expense-preview";
 
   const showAdd = pathname !== "/budget" && pathname !== "/calendar" && pathname !== "/finance" && pathname !== "/account";
   return <div className="mx-auto flex min-h-dvh w-full max-w-page flex-col border-x border-black-010 bg-white">
@@ -69,9 +70,9 @@ export function AppShell({ children }: { children: ReactNode }) {
         : pathname === "/expenses" ? <Suspense fallback={<ModeButtons />}><ExpenseModeButtons /></Suspense> : null}
     </header>
     <main id="main-content" className="flex flex-1 flex-col px-6 pt-6 pb-footer">
-      {pocket.authState === "error" && <div role="alert" className="mb-5 flex flex-col gap-3 rounded-xl bg-black-002 p-4 text-sm"><p>로그인 상태를 확인하지 못했어요. 다시 시도해주세요.</p><PillButton className="self-start" onClick={pocket.retryAuth}>로그인 다시 확인</PillButton></div>}
-      {signedIn && !pocket.ready && pocket.storage === "error" ? <div role="alert" className="flex flex-col gap-3 rounded-xl bg-black-002 p-4 text-sm"><p>내 기록을 불러오지 못했어요.</p><PillButton className="self-start" onClick={() => { void pocket.retryCloud(); }}>다시 불러오기</PillButton></div>
-        : pathname === "/account" || signedIn ? children
+      {pocket.authState === "error" && <div role="alert" className="mb-5 flex flex-col gap-3 rounded-[var(--radius-ui)] bg-black-002 p-4 text-sm"><p>로그인 상태를 확인하지 못했어요. 다시 시도해주세요.</p><PillButton className="self-start" onClick={pocket.retryAuth}>로그인 다시 확인</PillButton></div>}
+      {signedIn && !pocket.ready && pocket.storage === "error" ? <div role="alert" className="flex flex-col gap-3 rounded-[var(--radius-ui)] bg-black-002 p-4 text-sm"><p>내 기록을 불러오지 못했어요.</p><PillButton className="self-start" onClick={() => { void pocket.retryCloud(); }}>다시 불러오기</PillButton></div>
+        : localExpensePreview || pathname === "/account" || signedIn ? children
         : pathname === "/" ? <HomePage masked checkingAuth={checkingAuth} />
         : pathname === "/expenses" ? <ExpensesPreview checking={checkingAuth} />
         : <SignedOutPage key={pathname} pathname={pathname} checking={checkingAuth} />}

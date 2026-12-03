@@ -1,6 +1,10 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 
+@theme static {
+  --radius-ui: 12px;
+}
+
 @theme {
   --color-white: #ffffff;
   --color-black-100: #111111;

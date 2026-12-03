@@ -172,9 +172,10 @@ export function isPocketData(value: unknown): value is PocketData {
     && Array.isArray(data.categories) && data.categories.length >= 1 && data.categories.length <= 40 && data.categories.every((category) => typeof category === "string" && category.trim().length > 0 && category.length <= 10)
     && new Set(data.categories).size === data.categories.length
     && Array.isArray(data.expenses) && data.expenses.every((expense) =>
-      expense !== null && typeof expense === "object" && typeof expense.id === "string" && validAmount(expense.amount)
+      expense !== null && typeof expense === "object" && typeof expense.id === "string" && (validAmount(expense.amount) || expense.amount === 0 && data.finance?.payments[expense.id]?.shares?.[0] === 0)
       && typeof expense.category === "string" && expense.category.trim().length > 0 && expense.category.length <= 10 && isDateKey(expense.date)
-      && typeof expense.memo === "string" && expense.memo.length <= 80)
+      && typeof expense.memo === "string" && expense.memo.length <= 80
+      && (!data.finance?.payments[expense.id]?.shares || expense.amount === data.finance.payments[expense.id].shares![0]))
     && new Set(data.expenses.map((expense) => expense.id)).size === data.expenses.length;
 }
 

@@ -22,7 +22,7 @@ export function SavingsSection({ month }: { month: string }) {
   const [memo, setMemo] = useState("");
   return <SectionCard title="저축" collapsible summary={{ label: "이달 순저축", amount: flow.savedMonth - flow.withdrawnMonth }} action={<IconButton label={open ? "저축 등록 닫기" : "저축 기록 추가"} aria-expanded={open} onClick={() => setOpen((value) => !value)}>{open ? <X /> : <Plus />}</IconButton>}>
     <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs leading-150 text-black-030"><p>이달 저축 {formatMoney(flow.savedMonth)}원</p><p>이달 인출 {formatMoney(flow.withdrawnMonth)}원</p></div>
-    {open && <form className="flex min-w-0 flex-col gap-3 rounded-lg bg-black-002 p-3" onSubmit={(event) => {
+    {open && <form className="flex min-w-0 flex-col gap-3 rounded-[var(--radius-ui)] bg-black-002 p-3" onSubmit={(event) => {
       event.preventDefault(); const parsed = parseAmount(amount); if (!validAmount(parsed)) return;
       const next = { ...finance, savings: [...(finance.savings ?? []), { id: crypto.randomUUID(), date, amount: parsed, memo, direction }] };
       pocket.saveFinance(next);

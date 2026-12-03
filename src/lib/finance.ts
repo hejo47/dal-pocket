@@ -6,9 +6,9 @@ export type PlanEntry = MoneyEntry & { expenseIds?: string[] };
 export type SavingsEntry = MoneyEntry & { direction: "deposit" | "withdraw"; fixedExpenseId?: string };
 export type Installment = MoneyEntry & { months: number };
 export type FixedExpense = MoneyEntry & { kind?: "utilities" | "savings"; endMonth?: string; includeInBudget?: boolean; method?: "cash" | "card"; cadence?: "monthly" | "sessions"; sessionsPerPayment?: number; sessionDates?: string[]; paymentDates?: string[]; sessionIntervalDays?: number; nextSessionDate?: string };
-export type Settlement = { count: number; date: string };
+export type Settlement = { count: number; date: string; person?: number };
 export type Repayment = { amount: number; date: string };
-export type Payment = { paidBy?: "self" | "other"; repayments?: Repayment[]; gross: number; split: number; method: "cash" | "card"; settled: boolean; settledDate: string; note?: string; groceries?: boolean; settlements?: Settlement[] };
+export type Payment = { shares?: number[]; paidBy?: "self" | "other"; repayments?: Repayment[]; gross: number; split: number; method: "cash" | "card"; settled: boolean; settledDate: string; note?: string; groceries?: boolean; settlements?: Settlement[] };
 export type Finance = {
   months: Record<string, { budget: number; groceries: number }>;
   openingBalance: number; openingDate: string; billingDay: number; closingDay?: number; billingOffset?: number;
@@ -34,7 +34,8 @@ export function isFinance(value: unknown): value is Finance {
     && Array.isArray(data.installments) && data.installments.length <= 1000 && data.installments.every((item) => entry(item) && Number.isInteger(item.months) && item.months >= 2 && item.months <= 60)
     && (data.fixedExpenses === undefined || Array.isArray(data.fixedExpenses) && data.fixedExpenses.length <= 1000 && data.fixedExpenses.every((item) => entry(item) && (item.kind === undefined || item.kind === "utilities" && item.cadence === "monthly" && item.endMonth === item.date.slice(0, 7) && item.includeInBudget !== true || item.kind === "savings" && item.cadence !== "sessions" && item.method !== "card" && !item.includeInBudget) && (item.method === undefined || ["cash", "card"].includes(item.method)) && (item.cadence === undefined || ["monthly", "sessions"].includes(item.cadence)) && (item.cadence !== "sessions" || Number.isInteger(item.sessionsPerPayment) && item.sessionsPerPayment! >= 1 && item.sessionsPerPayment! <= 100 && Array.isArray(item.sessionDates) && item.sessionDates.length <= 10000 && item.sessionDates.every((date) => isDateKey(date) && date >= item.date) && Array.isArray(item.paymentDates) && item.paymentDates.length >= 1 && item.paymentDates.length <= 10000 && item.paymentDates.every((date) => isDateKey(date) && date >= item.date)) && (item.sessionIntervalDays === undefined || Number.isInteger(item.sessionIntervalDays) && item.sessionIntervalDays >= 1 && item.sessionIntervalDays <= 366) && (item.nextSessionDate === undefined || isDateKey(item.nextSessionDate) && item.nextSessionDate >= item.date) && (item.includeInBudget === undefined || typeof item.includeInBudget === "boolean") && (!item.endMonth || isDateKey(item.endMonth + "-01") && item.endMonth >= item.date.slice(0, 7))))
     && validSavingsLinks(data)
-    && !!data.payments && typeof data.payments === "object" && Object.values(data.payments).every((item) => item && amount(item.gross) && (item.paidBy === undefined || ["self", "other"].includes(item.paidBy)) && (item.repayments === undefined || Array.isArray(item.repayments) && item.repayments.length <= 100 && item.repayments.every((sent) => Number.isSafeInteger(sent.amount) && sent.amount > 0 && isDateKey(sent.date)) && (item.paidBy !== "other" || item.repayments.reduce((sum, sent) => sum + sent.amount, 0) <= Math.ceil(item.gross / item.split))) && Number.isInteger(item.split) && item.split >= 1 && item.split <= 100 && ["cash", "card"].includes(item.method) && (item.groceries === undefined || typeof item.groceries === "boolean") && (item.settlements === undefined || Array.isArray(item.settlements) && item.settlements.length <= 100 && item.settlements.every((receipt) => receipt && Number.isInteger(receipt.count) && receipt.count > 0 && isDateKey(receipt.date)) && (item.paidBy === "other" || item.settlements.reduce((sum,receipt) => sum + receipt.count, 0) <= item.split - 1)) && typeof item.settled === "boolean" && isDateKey(item.settledDate) && (item.note === undefined || typeof item.note === "string" && item.note.length <= 200));
+    && (!data.payments || Object.values(data.payments).every((item) => item && validPaymentShares(item)))
+    && !!data.payments && typeof data.payments === "object" && Object.values(data.payments).every((item) => item && amount(item.gross) && (item.paidBy === undefined || ["self", "other"].includes(item.paidBy)) && (item.repayments === undefined || Array.isArray(item.repayments) && item.repayments.length <= 100 && item.repayments.every((sent) => Number.isSafeInteger(sent.amount) && sent.amount > 0 && isDateKey(sent.date)) && (item.paidBy !== "other" || item.repayments.reduce((sum, sent) => sum + sent.amount, 0) <= paymentOwnAmount(item))) && Number.isInteger(item.split) && item.split >= 1 && item.split <= 100 && ["cash", "card"].includes(item.method) && (item.groceries === undefined || typeof item.groceries === "boolean") && (item.settlements === undefined || Array.isArray(item.settlements) && item.settlements.length <= 100 && item.settlements.every((receipt) => receipt && Number.isInteger(receipt.count) && receipt.count > 0 && isDateKey(receipt.date)) && (item.paidBy === "other" || item.settlements.reduce((sum,receipt) => sum + receipt.count, 0) <= item.split - 1)) && typeof item.settled === "boolean" && isDateKey(item.settledDate) && (item.note === undefined || typeof item.note === "string" && item.note.length <= 200));
 }
 // Resolve actual records, so editing/deleting a linked expense updates the result too.
 export function planSummary(data: PocketData, plan: PlanEntry, through?: string) {
@@ -54,8 +55,34 @@ export function linkPlanExpenses(data: PocketData, planId: string, expenseIds: s
   return { ...finance, plans: finance.plans.map((plan) => plan.id === planId ? { ...plan, expenseIds: [...expenseIds] } : plan) };
 }
 
+export function paymentOwnAmount(payment: Pick<Payment, "gross" | "split" | "shares">) {
+  return payment.shares?.[0] ?? Math.ceil(payment.gross / payment.split);
+}
+export function equalPaymentShares(gross: number, split: number) {
+  const own = Math.ceil(gross / split);
+  const rest = gross - own;
+  return [own, ...Array.from({length: split - 1}, (_, index) => Math.floor(rest * (index + 1) / (split - 1)) - Math.floor(rest * index / (split - 1)))];
+}
+export function validPaymentShares(payment: Payment) {
+  if (payment.settlements !== undefined && !Array.isArray(payment.settlements)) return false;
+  if (payment.shares === undefined) return !payment.settlements?.some((receipt) => !receipt || receipt.person !== undefined);
+  const shares = payment.shares;
+  if (!(payment.gross > 0) || !Array.isArray(shares) || shares.length !== payment.split || shares.length < 2 || shares.length > 100 || !shares.every((amount) => Number.isSafeInteger(amount) && amount >= 0 && amount <= 100_000_000) || shares.reduce((sum, amount) => sum + amount, 0) !== payment.gross) return false;
+  const receipts = payment.settlements ?? [];
+  return Array.isArray(receipts) && receipts.every((receipt) => receipt && Number.isInteger(receipt.person) && receipt.person! > 0 && receipt.person! < shares.length && shares[receipt.person!] > 0 && receipt.count === 1) && new Set(receipts.map((receipt) => receipt.person)).size === receipts.length;
+}
+export function settlementAmounts(payment: Payment, ownAmount = paymentOwnAmount(payment)) {
+  const people = payment.split - 1, total = Math.max(0, payment.gross - ownAmount);
+  let count = 0;
+  return settlementRecords(payment).map((receipt) => {
+    const amount = payment.shares ? payment.shares[receipt.person ?? -1] ?? 0 : people > 0 ? Math.floor(total * (count + receipt.count) / people) - Math.floor(total * count / people) : 0;
+    count += receipt.count;
+    return {...receipt, amount};
+  });
+}
 export function settlementRecords(payment: Payment): Settlement[] {
   if (payment.paidBy === "other") return [];
+  if (payment.shares) return payment.settlements ?? (payment.settled ? payment.shares.flatMap((amount, person) => person > 0 && amount > 0 ? [{count:1, person, date:payment.settledDate}] : []) : []);
   return payment.settlements ?? (payment.settled && payment.split > 1 ? [{ count: payment.split - 1, date: payment.settledDate }] : []);
 }
 export function resizeSettlements(payment: Payment, count: number, date: string): Settlement[] {
@@ -69,22 +96,20 @@ export function resizeSettlements(payment: Payment, count: number, date: string)
   if (remaining > 0) result.push({ count: remaining, date });
   return result;
 }
-export function settlementSummary(payment: Payment, ownAmount = Math.ceil(payment.gross / payment.split), through?: string) {
+export function settlementSummary(payment: Payment, ownAmount = paymentOwnAmount(payment), through?: string) {
   if (payment.paidBy === "other") return { people: 0, count: 0, total: 0, receivedAmount: 0, outstanding: 0 };
-  const people = payment.split - 1;
+  const people = payment.shares ? payment.shares.slice(1).filter((amount) => amount > 0).length : payment.split - 1;
   const total = Math.max(0, payment.gross - ownAmount);
-  let count = 0, allocatedCount = 0, receivedAmount = 0;
-  for (const receipt of settlementRecords(payment)) {
-    const portion = people > 0 ? Math.floor(total * (allocatedCount + receipt.count) / people) - Math.floor(total * allocatedCount / people) : 0;
-    allocatedCount += receipt.count;
-    if (!through || receipt.date <= through) { count += receipt.count; receivedAmount += portion; }
+  let count = 0, receivedAmount = 0;
+  for (const receipt of settlementAmounts(payment, ownAmount)) {
+    if (!through || receipt.date <= through) { count += receipt.count; receivedAmount += receipt.amount; }
   }
   return { people, count, total, receivedAmount, outstanding: total - receivedAmount };
 }
 export function repaymentRecords(payment: Payment): Repayment[] {
   return payment.paidBy === "other" ? payment.repayments ?? [] : [];
 }
-export function payableSummary(payment: Payment, ownAmount = Math.ceil(payment.gross / payment.split), through?: string) {
+export function payableSummary(payment: Payment, ownAmount = paymentOwnAmount(payment), through?: string) {
   const total = payment.paidBy === "other" ? ownAmount : 0;
   const sentAmount = repaymentRecords(payment).filter((sent) => !through || sent.date <= through).reduce((sum, sent) => sum + sent.amount, 0);
   return { total, sentAmount, outstanding: Math.max(0, total - sentAmount) };
@@ -430,14 +455,11 @@ export function cashFlow(data: PocketData, month: string, asOf = todayInSeoul())
     }
     if (payment) {
       const total = Math.max(0, gross - expense.amount);
-      const people = payment.split - 1;
-      let count = 0, paidAsOfEnd = 0;
-      for (const receipt of settlementRecords(payment)) {
-        const portion = people > 0 ? Math.floor(total * (count + receipt.count) / people) - Math.floor(total * count / people) : 0;
-        count += receipt.count;
-        if (receipt.date <= end) paidAsOfEnd += portion;
-        if (inRange(receipt.date)) received += portion;
-        if (receipt.date.slice(0, 7) === month) receivedMonth += portion;
+      let paidAsOfEnd = 0;
+      for (const receipt of settlementAmounts(payment, expense.amount)) {
+        if (receipt.date <= end) paidAsOfEnd += receipt.amount;
+        if (inRange(receipt.date)) received += receipt.amount;
+        if (receipt.date.slice(0, 7) === month) receivedMonth += receipt.amount;
       }
       if (expense.date <= end) receivable += total - paidAsOfEnd;
       if (expense.date <= end && payment.method === "card" && dueDate.slice(0, 7) === month) {

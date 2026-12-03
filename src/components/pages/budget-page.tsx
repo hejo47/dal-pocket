@@ -26,7 +26,7 @@ function BudgetForm({ month, daily }: { month: string; daily: boolean }) {
   const monthlyTotal = daily ? parsed * days : weekly ? Math.round(parsed * days / 7) : parsed;
   const groceriesLimit = daily ? parsed * 7 : parsed;
 
-  return <form className="flex flex-col gap-5 rounded-xl border border-black-020 bg-black-002 p-4" onSubmit={(event) => {
+  return <form className="flex flex-col gap-5 rounded-[var(--radius-ui)] border border-black-020 bg-black-002 p-4" onSubmit={(event) => {
     event.preventDefault();
     if (monthlyTotal > 0 && monthlyTotal <= 100_000_000 && parseAmount(groceries) <= groceriesLimit) {
       pocket.saveMonthlyBudget(month, monthlyTotal, parseAmount(groceries), weekStart);

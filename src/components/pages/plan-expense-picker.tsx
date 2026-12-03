@@ -29,7 +29,7 @@ export function PlanExpensePicker({ plan, onClose }: { plan: PlanEntry; onClose:
         <TextField aria-label="연결할 지출 검색" placeholder="소비 내용·카테고리 검색" value={query} onChange={(event) => { setQuery(event.target.value); setVisible(50); }} />
       </div>
       <div className="pocket-dialog-scroll flex flex-col gap-2">
-        {matches.slice(0, visible).map((expense) => <label key={expense.id} className="flex cursor-pointer items-center gap-3 rounded-xl border border-black-010 p-3">
+        {matches.slice(0, visible).map((expense) => <label key={expense.id} className="flex cursor-pointer items-center gap-3 rounded-[var(--radius-ui)] border border-black-010 p-3">
           <Checkbox checked={selected.has(expense.id)} disabled={occupied.has(expense.id)} aria-label={`${expense.memo || expense.category} 선택`} onCheckedChange={(checked) => setSelected((current) => { const next = new Set(current); if (checked) next.add(expense.id); else next.delete(expense.id); return next; })} />
           <span className="flex min-w-0 flex-1 flex-col gap-1"><span className="break-words text-sm font-semibold">{expense.memo || expense.category}</span><span className="text-xs text-black-030">{shortDate(expense.date)} · {expense.category}{occupied.has(expense.id) ? " · 다른 약속에 연결됨" : ""}</span></span>
           <span className="font-numbers shrink-0 text-sm font-semibold">{formatMoney(expense.amount)}원</span>

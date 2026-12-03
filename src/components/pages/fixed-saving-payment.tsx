@@ -23,7 +23,7 @@ export function FixedSavingPayment({ item, month }: { item: FixedExpense; month:
     setDate(paid?.date ?? (pocket.today.startsWith(month) ? pocket.today : latest));
     setAmount(String(paid?.amount ?? item.amount)); setExistingId(""); setError(""); setOpen(true);
   }
-  return <div className="flex flex-col gap-2 rounded-lg bg-black-002 p-3">
+  return <div className="flex flex-col gap-2 rounded-[var(--radius-ui)] bg-black-002 p-3">
     {paid ? <div className="flex items-center justify-between gap-2"><div><p className="flex items-center gap-1 text-sm font-semibold"><Check size={16} />{Number(month.slice(5))}월 납입 완료</p><p className="mt-1 text-xs text-black-030">{shortDate(paid.date)} · {formatMoney(paid.amount)}원</p></div><IconButton label={`${item.memo} 납입 기록 수정`} onClick={openForm}><Pencil /></IconButton></div> : <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-xs text-black-030">{Number(month.slice(5))}월 납입 예정</p><PillButton size="sm" disabled={month + "-01" > pocket.today} onClick={openForm}>납입 완료</PillButton></div>}
     <Dialog open={open} onOpenChange={setOpen}><DialogContent><DialogHeader><DialogTitle>{paid ? "납입 기록 수정" : "저축 납입 완료"}</DialogTitle><DialogDescription>{item.memo} · {Number(month.slice(5))}월</DialogDescription></DialogHeader>
       <form className="pocket-dialog-scroll flex flex-col gap-3" onSubmit={(event) => {

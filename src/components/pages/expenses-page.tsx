@@ -94,7 +94,7 @@ function ExpenseResults({ month, initialDate, initialCategory, initialDirection,
     </div>
     {unsettledOnly && <div className="flex gap-2" aria-label="정산 구분">{(["receivable", "payable"] as const).map((value) => <PillButton key={value} variant={direction === value ? "filled" : "ghost"} size="sm" aria-pressed={direction === value} onClick={() => setDirection(value)}>{value === "receivable" ? "받을 정산" : "보낼 정산"}</PillButton>)}</div>}
     <div className="flex items-center justify-between gap-3"><span className="text-sm leading-150 text-black-030">{unsettledOnly ? (category === "전체" ? "전체" : category) + (direction === "payable" ? " 보낼 정산 · " : " 받을 정산 · ") + (masked ? "??" : filtered.length) + "건" : category === "전체" ? "전체 지출" : `${category} 지출`}</span><p className="font-numbers text-2xl leading-140">{masked ? "??" : formatMoney(unsettledOnly ? outstandingTotal : sumExpenses(filtered))}원</p></div>
-    {masked ? <SignInNotice checking={checking}>로그인하면 지출과 미정산 내역을 볼 수 있어요.</SignInNotice> : unsettledOnly && !filtered.length ? <p className="rounded-xl bg-black-002 p-4 text-sm">이 카테고리의 미정산 내역이 없습니다.</p> : <ExpenseList expenses={filtered} grouped />}
+    {masked ? <SignInNotice checking={checking}>로그인하면 지출과 미정산 내역을 볼 수 있어요.</SignInNotice> : unsettledOnly && !filtered.length ? <p className="rounded-[var(--radius-ui)] bg-black-002 p-4 text-sm">이 카테고리의 미정산 내역이 없습니다.</p> : <ExpenseList expenses={filtered} grouped />}
     {unsettledOnly && direction === "receivable" && claimRows.length > 0 && <div className="flex flex-col gap-2">
       <PillButton type="button" onClick={exportClaims}>미수금 내역 PNG 내려받기</PillButton>
       {exportError && <p role="alert" className="text-sm text-red-2">이미지를 만들지 못했어요. 카테고리별로 나눠 다시 시도해주세요.</p>}

@@ -1,7 +1,8 @@
 "use client";
 
+import { Switch } from "@/components/ui/switch";
 import { FieldHint, FieldLabel, SelectField } from "@/components/ui/form-field";
-import { resizeSettlements, settlementSummary, payableSummary, resizeRepayments } from "@/lib/finance";
+import { resizeSettlements, settlementSummary, payableSummary, resizeRepayments, settlementRecords } from "@/lib/finance";
 import type { Payment, Settlement } from "@/lib/finance";
 import { formatMoney } from "@/lib/pocket";
 
@@ -18,6 +19,17 @@ export function SettlementEditor({ payment, onChange, today }: { payment: Paymen
       ...(payable.total > 0 ? [{ value: String(payable.total), label: "전액 송금 완료" }] : []),
     ]} onChange={(event) => onChange({ repayments: resizeRepayments(payment, Number(event.target.value), today) })} />
     <FieldHint>아래 저장을 누르면 반영됩니다. 생활 예산에는 소비한 날의 내 부담액을, 현금 잔액에는 실제 송금한 날의 금액을 반영해요.</FieldHint>
+  </div>;
+  if (payment.shares) return <div className="flex flex-col gap-2 border-t border-black-010 pt-3">
+    <p className="text-sm font-semibold">받을 정산</p>
+    {payment.shares.slice(1).map((amount,index) => {
+      const person=index+1, records=settlementRecords(payment), received=records.some((receipt)=>receipt.person===person);
+      return <div key={person} className="flex items-center justify-between gap-3 py-2"><div className="flex flex-col gap-1"><p id={`settlement-person-${person}`} className="text-sm">상대 {person} · {formatMoney(amount)}원</p><span className="text-xs text-black-030">{amount===0 ? "정산 없음" : received ? "받음" : "아직 받지 않음"}</span></div><Switch aria-labelledby={`settlement-person-${person}`} disabled={amount===0} checked={received} onCheckedChange={(checked)=>{
+        const next=checked ? [...records,{person,count:1,date:today}] : records.filter((receipt)=>receipt.person!==person);
+        onChange({settlements:next,settled:next.length===summary.people,settledDate:next.at(-1)?.date??today});
+      }} /></div>;
+    })}
+    <FieldHint>받은 금액 {formatMoney(summary.receivedAmount)}원 · 받을 금액 {formatMoney(summary.outstanding)}원</FieldHint>
   </div>;
   function update(next: Settlement[]) {
     const received = next.reduce((sum, receipt) => sum + receipt.count, 0);

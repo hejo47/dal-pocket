@@ -40,7 +40,7 @@ function SessionRecords({ item, month }: { item: FixedExpense; month: string }) 
   function update(patch: Partial<FixedExpense>) {
     pocket.saveFinance({ ...finance, fixedExpenses: (finance.fixedExpenses ?? []).map((entry) => entry.id === item.id ? { ...entry, ...patch } : entry) });
   }
-  return <div className="flex min-w-0 flex-col gap-3 rounded-lg bg-black-002 p-3">
+  return <div className="flex min-w-0 flex-col gap-3 rounded-[var(--radius-ui)] bg-black-002 p-3">
     <p className="text-sm">결제 {paid.length}회 · 수강 {attended.length}회 · 남은 {remaining}회</p>
     <div className="flex items-center justify-between gap-2"><p className="text-xs leading-160">첫 결제일 · {shortDate(item.date)}</p><IconButton label="첫 결제일 수정" onClick={() => editRecord("paymentDates", 0)}><Pencil /></IconButton></div>
     <FieldLabel htmlFor={"session-date-" + item.id}>새 수강·결제를 추가할 날짜</FieldLabel>
@@ -108,7 +108,7 @@ export function FixedExpenses({ month, kind }: { month: string; kind?: "utilitie
     setActiveForm(item?.id ?? "");
   }
 
-  const form = <form className="flex min-w-0 flex-col gap-3 rounded-lg bg-black-002 p-3" onSubmit={(event) => {
+  const form = <form className="flex min-w-0 flex-col gap-3 rounded-[var(--radius-ui)] bg-black-002 p-3" onSubmit={(event) => {
       event.preventDefault();
       const parsed = parseAmount(amount);
       if (!validAmount(parsed) || cadence === "monthly" && endMonth && endMonth < date.slice(0, 7)) return;

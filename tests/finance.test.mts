@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createDemoData, getCalendarMonth, getPeriod, offsetDate } from "../src/lib/pocket.ts";
-import { allocatedBudget, cashFlow, dailySpendingAllowance, settlementSummary, unsettledExpenses, resizeSettlements, fixedDueDate, fixedTotal, foodBudgetSummary, emptyFinance, financeSummary, installmentDue, isFinance, monthSettings, planSummary, linkPlanExpenses, dailyBudgetStatus, payableSummary, resizeRepayments, changeSessionStart, installmentSummary, changeSessionRecordDate, settlementCarryover, linkFixedSaving, fixedSavingForMonth, completeFixedSaving, monthlyOutlook, fixedOutflowsForMonth, sessionSchedule, sessionForecast, expectedSessionTotal } from "../src/lib/finance.ts";
+import { calculateMoneyExpression } from "../src/lib/money-calculator.ts";
+import { createDemoData, getCalendarMonth, getPeriod, offsetDate, isPocketData } from "../src/lib/pocket.ts";
+import { allocatedBudget, cashFlow, dailySpendingAllowance, settlementSummary, unsettledExpenses, resizeSettlements, fixedDueDate, fixedTotal, foodBudgetSummary, emptyFinance, financeSummary, installmentDue, isFinance, monthSettings, planSummary, linkPlanExpenses, dailyBudgetStatus, payableSummary, resizeRepayments, changeSessionStart, installmentSummary, changeSessionRecordDate, settlementCarryover, linkFixedSaving, fixedSavingForMonth, completeFixedSaving, monthlyOutlook, fixedOutflowsForMonth, paymentOwnAmount, equalPaymentShares, validPaymentShares, sessionSchedule, sessionForecast, expectedSessionTotal } from "../src/lib/finance.ts";
 function markGroceries(value: ReturnType<typeof data>, ids: string[]) {
   for (const id of ids) {
     const expense = value.expenses.find((item) => item.id === id)!;
@@ -912,4 +913,65 @@ test("이전 달 초과로 적용 예산이 0원이 되어도 원래 주간 배�
   const tomorrow = dailySpendingAllowance(value,"2026-12-03","2026-12-02");
   assert.equal(tomorrow.available,0);
   assert.equal(tomorrow.days,4);
+});
+
+
+test("각자 다른 부담액은 본인 소비와 사람별 정산·카드 출금에 같은 금액으로 반영한다",()=>{
+ const value=data(); const finance=value.finance!;
+ finance.openingDate="2026-11-01"; finance.openingBalance=200000;
+ value.expenses=[{id:"custom",date:"2026-11-10",amount:20000,category:"데이트",memo:"각자 다르게"}];
+ const payment=finance.payments.custom={gross:100000,split:3,shares:[20000,30000,50000],method:"card" as const,settled:false,settledDate:"2026-11-10",settlements:[{person:2,count:1,date:"2026-11-11"}]};
+ assert.ok(isFinance(finance)); assert.equal(paymentOwnAmount(payment),20000);
+ assert.deepEqual(settlementSummary(payment),{people:2,count:1,total:80000,receivedAmount:50000,outstanding:30000});
+ assert.equal(settlementSummary(payment,20000,"2026-11-10").receivedAmount,0);
+ const november=cashFlow(value,"2026-11","2026-11-30");
+ assert.equal(november.monthSpent,20000);assert.equal(november.received,50000);assert.equal(november.balance,250000);
+ const december=cashFlow(value,"2026-12","2026-11-30");
+ assert.equal(december.cardOut,100000);assert.equal(december.cardSettlements,50000);assert.equal(december.balance,150000);
+ assert.equal(settlementCarryover(value,"2026-12").receivable,30000);
+});
+
+test("다른 사람이 결제한 불균등 정산은 내 부담액만 송금하고 원 단위로 배분한다",()=>{
+ const value=data(); const finance=value.finance!;
+ finance.openingDate="2026-11-01";finance.openingBalance=100000;
+ value.expenses=[{id:"other",date:"2026-11-10",amount:10000,category:"데이트",memo:""}];
+ const payment=finance.payments.other={gross:50000,split:2,shares:[10000,40000],paidBy:"other" as const,method:"card" as const,settled:false,settledDate:"2026-11-10",repayments:[{amount:10000,date:"2026-11-11"}]};
+ assert.ok(isFinance(finance));assert.equal(payableSummary(payment).total,10000);assert.equal(payableSummary(payment).outstanding,0);
+ assert.equal(cashFlow(value,"2026-11").balance,90000);
+ payment.repayments[0].amount=11000;assert.equal(isFinance(finance),false);
+ for(let gross=1;gross<=100;gross++) for(let split=2;split<=7;split++) {
+  const shares=equalPaymentShares(gross,split);assert.equal(shares.reduce((sum,n)=>sum+n,0),gross);assert.equal(shares[0],Math.ceil(gross/split));
+ }
+});
+
+test("불균등 배분은 합계 오류와 중복·범위 밖 정산 기록을 거부한다",()=>{
+ const payment={gross:50000,split:3,shares:[10000,20000,20000],method:"card" as const,settled:false,settledDate:"2026-11-10",settlements:[{person:1,count:1,date:"2026-11-11"}]};
+ assert.ok(validPaymentShares(payment));
+ assert.equal(validPaymentShares({...payment,shares:[10000,20000,19000]}),false);
+ assert.equal(validPaymentShares({...payment,shares:[10000,40000]}),false);
+ assert.equal(validPaymentShares({...payment,shares:[10000,-1,40001]}),false);
+ assert.equal(validPaymentShares({...payment,settlements:[...payment.settlements,...payment.settlements]}),false);
+ assert.equal(validPaymentShares({...payment,settlements:[{person:3,count:1,date:"2026-11-11"}]}),false);
+ assert.equal(validPaymentShares({...payment,settlements:[{count:1,date:"2026-11-11"}]}),false);
+ assert.equal(validPaymentShares({...payment,shares:undefined}),false);
+ assert.ok(validPaymentShares({...payment,shares:[0,25000,25000],settlements:[]}));
+});
+
+test("금액 계산기는 사칙연산·괄호·나눗셈을 계산하고 실행 코드와 0 나눗셈을 거부한다",()=>{
+ assert.equal(calculateMoneyExpression("12,000 + 8000"),20000);
+ assert.equal(calculateMoneyExpression("(12000+8000)÷2"),10000);
+ assert.equal(calculateMoneyExpression("10000+2000×3−1000"),15000);
+ assert.equal(calculateMoneyExpression("10000/3"),3333);
+ assert.equal(calculateMoneyExpression("0"),0);
+ for(const bad of ["", "1/0", "-1", "100000001", "2++", "(1+2", "alert(1)", "1;2", "1e4", "NaN"]) assert.equal(calculateMoneyExpression(bad),null);
+});
+
+
+test("저장 기록의 소비 금액은 직접 배분한 내 부담액과 일치해야 하며 전액 정산의 0원 부담을 허용한다",()=>{
+ const value=data();value.isDemo=false;
+ value.expenses=[{id:"share",date:"2026-11-10",amount:0,category:"기타",memo:"전액 정산"}];
+ value.finance!.payments.share={gross:10000,split:2,shares:[0,10000],method:"card",settled:false,settledDate:"2026-11-10"};
+ assert.ok(isPocketData(value));
+ value.expenses[0].amount=1;assert.equal(isPocketData(value),false);
+ value.expenses[0].amount=0;value.finance!.payments.share.shares=undefined;assert.equal(isPocketData(value),false);
 });

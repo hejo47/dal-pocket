@@ -9,7 +9,7 @@ import { IconContainer } from "@/components/ui/icon-container";
 export function Toaster() {
   return <Sonner theme="light" position="top-center" offset={16} mobileOffset={15} duration={3000} visibleToasts={2} closeButton
     containerAriaLabel="알림" toastOptions={{ unstyled: true, closeButtonAriaLabel: "알림 닫기", classNames: {
-      toast: "flex w-full items-center gap-3 rounded-lg bg-black-100 px-4 py-3 text-white shadow-modal",
+      toast: "flex w-full items-center gap-3 rounded-[var(--radius-ui)] bg-black-100 px-4 py-3 text-white shadow-modal",
       title: "text-sm leading-160", description: "text-xs leading-160 text-white/80", content: "flex min-w-0 flex-1 flex-col gap-1",
       actionButton: "shrink-0 cursor-pointer rounded border border-white/30 bg-transparent px-3 py-2 text-xs leading-150 text-white",
     } }}

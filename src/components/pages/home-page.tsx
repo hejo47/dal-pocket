@@ -95,7 +95,7 @@ export function HomePage({ masked = false, checkingAuth = false }: { masked?: bo
       {!masked && overSpent > 0 && <p className="text-xs leading-150"><BudgetOverrun amount={overSpent} label={dailyView ? BUDGET_LABELS.daily : data.mode === "weekly" ? BUDGET_LABELS.weekly : BUDGET_LABELS.monthly} /></p>}
       {(masked || budget > 0) && <BudgetUsage percent={masked ? null : usedPercent} label={dailyView || data.mode === "weekly" ? BUDGET_LABELS.weekly : BUDGET_LABELS.monthly} />}
       {!masked && overSpent === 0 && budget > 0 && remaining >= 0 && remaining <= 1000 && (
-        <p className="rounded-lg bg-black-002 px-3 py-2 text-sm leading-150">이 금액이면 그냥 아껴라</p>
+        <p className="rounded-[var(--radius-ui)] bg-black-002 px-3 py-2 text-sm leading-150">이 금액이면 그냥 아껴라</p>
       )}
       {!dailyView && data.mode === "weekly" && <div className="flex min-w-0 flex-col gap-1">
         <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
@@ -104,7 +104,7 @@ export function HomePage({ masked = false, checkingAuth = false }: { masked?: bo
         </div>
         <p className="text-xs leading-150 text-black-030">약속 반영 · 사용한 금액 차감 · 남은 {dayAllowance.days}일 기준</p>
       </div>}
-      <div className="flex min-w-0 flex-col gap-3 rounded-lg bg-black-002 p-4">
+      <div className="flex min-w-0 flex-col gap-3 rounded-[var(--radius-ui)] bg-black-002 p-4">
         <dl className="flex flex-wrap gap-4">
           <div className="flex min-w-0 flex-1 flex-col gap-2">
             <dt className="text-xs leading-150 text-black-030">{BUDGET_LABELS.spent}</dt>
@@ -126,7 +126,7 @@ export function HomePage({ masked = false, checkingAuth = false }: { masked?: bo
     </div>
       {masked && <SignInNotice checking={checkingAuth}>로그인하면 내 금액과 지출 내역을 볼 수 있어요.</SignInNotice>}
     </section>
-    <section className="flex flex-col gap-2"><div className="flex items-center justify-between gap-3"><div className="flex flex-wrap items-center gap-2"><h2 className="text-sm font-semibold leading-150">{dailyView ? `${selectedMonth}월 ${selectedDay}일` : data.mode === "weekly" ? `${selectedMonth}월 ${period.weekNumber}주차` : `${selectedMonth}월`} 지출</h2><span className="font-numbers text-xs leading-150 text-black-030">{amountText(sumExpenses(periodExpenses))}원 · 전체 {masked ? "??" : periodExpenses.length}건</span></div><Link className="shrink-0 py-2 text-xs font-medium leading-150 text-black-030 underline underline-offset-4 hover:text-black-100" href={masked ? "/account" : `/expenses?date=${selectedDate}&category=${encodeURIComponent("전체")}`}>전체 내역</Link></div>{masked ? <div className="rounded-xl border border-black-010 bg-black-002 px-3 py-4 text-sm text-black-030">로그인 후 내역을 볼 수 있어요.</div> : <ExpenseList expenses={periodExpenses.slice(0, visibleCount)} grouped />}{!masked && visibleCount < periodExpenses.length && <PillButton variant="outline" className="w-full" onClick={() => setVisibleExpenses({ period: periodKey, count: visibleCount + 8 })}>더보기 · {Math.min(visibleCount, periodExpenses.length)}/{periodExpenses.length}건</PillButton>}</section>
+    <section className="flex flex-col gap-2"><div className="flex items-center justify-between gap-3"><div className="flex flex-wrap items-center gap-2"><h2 className="text-sm font-semibold leading-150">{dailyView ? `${selectedMonth}월 ${selectedDay}일` : data.mode === "weekly" ? `${selectedMonth}월 ${period.weekNumber}주차` : `${selectedMonth}월`} 지출</h2><span className="font-numbers text-xs leading-150 text-black-030">{amountText(sumExpenses(periodExpenses))}원 · 전체 {masked ? "??" : periodExpenses.length}건</span></div><Link className="shrink-0 py-2 text-xs font-medium leading-150 text-black-030 underline underline-offset-4 hover:text-black-100" href={masked ? "/account" : `/expenses?date=${selectedDate}&category=${encodeURIComponent("전체")}`}>전체 내역</Link></div>{masked ? <div className="rounded-[var(--radius-ui)] border border-black-010 bg-black-002 px-3 py-4 text-sm text-black-030">로그인 후 내역을 볼 수 있어요.</div> : <ExpenseList expenses={periodExpenses.slice(0, visibleCount)} grouped />}{!masked && visibleCount < periodExpenses.length && <PillButton variant="outline" className="w-full" onClick={() => setVisibleExpenses({ period: periodKey, count: visibleCount + 8 })}>더보기 · {Math.min(visibleCount, periodExpenses.length)}/{periodExpenses.length}건</PillButton>}</section>
 
   </div>;
 }

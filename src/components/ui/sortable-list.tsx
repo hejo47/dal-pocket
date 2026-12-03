@@ -45,7 +45,7 @@ export function SortableList({ items, label, onMove, renderAction }: { items: st
       <ul aria-label={label} className="flex flex-col">{items.map((id) => <SortableRow key={id} id={id} action={renderAction(id)} />)}</ul>
     </SortableContext>
     {activeId && createPortal(<DragOverlay dropAnimation={null} zIndex={100}>
-      <div aria-hidden="true" className="pointer-events-none flex items-center gap-2 rounded-xl border border-black-010 bg-white px-2 py-3 text-sm shadow-sm"><GripVertical size={18} className="text-black-030" /><span>{activeId}</span></div>
+      <div aria-hidden="true" className="pointer-events-none flex items-center gap-2 rounded-[var(--radius-ui)] border border-black-010 bg-white px-2 py-3 text-sm shadow-sm"><GripVertical size={18} className="text-black-030" /><span>{activeId}</span></div>
     </DragOverlay>, document.body)}
   </DndContext>;
 }
