@@ -1051,10 +1051,56 @@ test("보낼 정산의 완료·취소는 실제 송금만 현금에 반영하고
 
 test("상쇄 후 정산 완료 버튼은 차액만 반영하고 반복 완료·수정 시 중복 송금하지 않는다", () => {
  const entry={id:"statement",date:"2026-12-10",amount:30000,memo:"정산표"};
- const pending=saveSettlementStatement(statementData(),entry,false),done=completeNetSettlement(pending,"2026-12","2026-12-11");
+ const pending=saveSettlementStatement(statementData(),entry,false),done=completeNetSettlement(pending,"2026-12","2026-12-11","cash");
  assert.equal(done.finance!.payments.statement.settled,true);assert.equal(cashFlow(done,"2026-12").receivedMonth,20000);assert.equal(cashFlow(done,"2026-12").repaidMonth,0);
- const again=completeNetSettlement(done,"2026-12","2026-12-11");assert.equal(cashFlow(again,"2026-12").receivedMonth,20000);
+ const again=completeNetSettlement(done,"2026-12","2026-12-11","cash");assert.equal(cashFlow(again,"2026-12").receivedMonth,20000);
  const edited=saveSettlementStatement(done,entry);assert.equal(edited.finance!.payments.statement.settled,true);assert.equal(cashFlow(edited,"2026-12").repaidMonth,0);
  const sent=saveSettlementStatement(statementData(),entry,true);assert.equal(cashFlow(sent,"2026-12").repaidMonth,30000);assert.equal(sent.finance!.payments.statement.settled,true);
  assert.ok(isPocketData(done));
+});
+
+test("상쇄 완료는 미정산을 닫고 실제 입금·송금과 현금 잔액을 바꾸지 않는다", () => {
+ const pending=saveSettlementStatement(statementData(),{id:"statement",date:"2026-12-10",amount:30000,memo:"정산표"},false);
+ const before=cashFlow(pending,"2026-12"),done=completeNetSettlement(pending,"2026-12","2026-12-11");
+ assert.equal(cashFlow(done,"2026-12").receivedMonth,0);assert.equal(cashFlow(done,"2026-12").repaidMonth,0);
+ assert.equal(cashFlow(done,"2026-12").balance,before.balance);assert.equal(cashFlow(done,"2026-12").receivable,0);
+ assert.equal(settlementCarryover(done,"2026-12").receivable,0);assert.equal(settlementCarryover(done,"2026-12").payable,0);
+ assert.equal(settlementNetting(done,"2026-12").netReceivable,0);
+ assert.equal(cashFlow(done,"2026-11").receivable,50000);assert.equal(cashFlow(done,"2026-11").balance,cashFlow(pending,"2026-11").balance);
+ assert.equal(cashFlow(done,"2027-01").receivable,0);assert.equal(cashFlow(done,"2027-01").balance,before.balance);
+ const again=completeNetSettlement(done,"2026-12","2026-12-12");assert.deepEqual(again.finance!.payments,done.finance!.payments);
+ assert.ok(isPocketData(done));
+});
+
+test("보낼 차액도 상쇄와 실제 송금을 구분하며 상쇄 완료를 반복해도 금액이 늘지 않는다", () => {
+ const pending=saveSettlementStatement(statementData(),{id:"statement",date:"2026-12-10",amount:70000,memo:"정산표"},false);
+ const offset=completeNetSettlement(pending,"2026-12","2026-12-11","offset"),sent=completeNetSettlement(pending,"2026-12","2026-12-11","cash");
+ assert.equal(cashFlow(offset,"2026-12").balance,100000);assert.equal(cashFlow(offset,"2026-12").repaidMonth,0);
+ assert.equal(cashFlow(offset,"2026-12").payable,0);assert.equal(settlementNetting(offset,"2026-12").netPayable,0);
+ assert.equal(cashFlow(sent,"2026-12").balance,80000);assert.equal(cashFlow(sent,"2026-12").repaidMonth,20000);
+ assert.ok(isPocketData(offset));assert.ok(isPocketData(sent));
+});
+
+test("잘못 입금 처리한 기록을 상쇄로 바꾸면 현금만 정정하고 이전 달과 완료 상태를 보존한다", () => {
+ const pending=saveSettlementStatement(statementData(),{id:"statement",date:"2026-12-10",amount:30000,memo:"정산표"},false);
+ const wrong=completeNetSettlement(pending,"2026-12","2026-12-10","cash");
+ const corrected=structuredClone(wrong);
+ for(const p of Object.values(corrected.finance!.payments)) {
+   p.nonCashSettlements=[...(p.nonCashSettlements??[]),...(p.cashReceipts??[])];p.cashReceipts=[];
+ }
+ assert.equal(cashFlow(wrong,"2026-12").balance-cashFlow(corrected,"2026-12").balance,20000);
+ assert.equal(settlementCarryover(corrected,"2026-12").receivable,0);assert.equal(settlementCarryover(corrected,"2027-01").receivable,0);
+ assert.equal(corrected.finance!.payments.statement.settled,true);
+ assert.equal(cashFlow(corrected,"2026-11").balance,cashFlow(wrong,"2026-11").balance);
+ assert.ok(isPocketData(corrected));
+ corrected.finance!.payments.b.nonCashSettlements!.push({amount:1,date:"2026-12-10"});assert.equal(isFinance(corrected.finance),false);
+});
+
+test("보낼 정산의 상쇄 완료와 취소는 송금을 만들지 않는다", () => {
+ const entry={id:"statement",date:"2026-12-10",amount:30000,memo:"정산표"};
+ const done=saveSettlementStatement(statementData(),entry,true,"offset");
+ assert.equal(cashFlow(done,"2026-12").repaidMonth,0);assert.equal(payableSummary(done.finance!.payments.statement).outstanding,0);
+ const edited=saveSettlementStatement(done,entry);assert.deepEqual(edited.finance!.payments.statement.nonCashSettlements,done.finance!.payments.statement.nonCashSettlements);
+ const canceled=setPayableCompleted(done,"statement",false,"2026-12-11");assert.equal(payableSummary(canceled.finance!.payments.statement).outstanding,30000);
+ assert.ok(isPocketData(done));assert.ok(isPocketData(canceled));
 });

@@ -8,16 +8,17 @@ import { IconButton } from "@/components/ui/icon-button";
 import { PillButton } from "@/components/ui/pill-button";
 import { calculateMoneyExpression } from "@/lib/money-calculator";
 import { formatMoney } from "@/lib/pocket";
+import { cn } from "@/lib/utils";
 
-export function CalculatorAmountField({ id, label, value, disabled, onChange }: {
-  id: string; label: string; value: string; disabled?: boolean; onChange: (value: string) => void;
+export function CalculatorAmountField({ id, label, value, disabled, size = "default", placeholder, onChange }: {
+  id: string; label: string; value: string; disabled?: boolean; size?: "default" | "large"; placeholder?: string; onChange: (value: string) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [expression, setExpression] = useState("");
   const result = calculateMoneyExpression(expression);
-  return <div className="flex min-w-0 items-center gap-1">
-    <TextField id={id} aria-label={label} inputMode="numeric" autoComplete="off" required disabled={disabled} className="font-numbers min-w-0 flex-1" value={value === "" ? "" : formatMoney(Number(value))} onChange={(event) => onChange(event.target.value.replace(/\D/g, "").slice(0, 9))} />
-    <span className="text-xs text-black-030">원</span>
+  return <div className={cn("flex min-w-0 items-center gap-1", size === "large" && "rounded-[var(--radius-ui)] border border-black-010 px-3 py-3")}>
+    <TextField id={id} aria-label={label} inputMode="numeric" autoComplete="off" required disabled={disabled} placeholder={placeholder} className={cn("font-numbers min-w-0 flex-1", size === "large" && "rounded-none border-0 p-0 text-3xl")} value={value === "" ? "" : formatMoney(Number(value))} onChange={(event) => onChange(event.target.value.replace(/\D/g, "").slice(0, 9))} />
+    <span className={cn("text-black-030", size === "large" ? "text-sm" : "text-xs")}>원</span>
     <Popover.Root open={open} onOpenChange={(next) => { setOpen(next); if (next) setExpression(value); }}>
       <Popover.Trigger asChild><IconButton label={`${label} 계산기`} disabled={disabled}><Calculator /></IconButton></Popover.Trigger>
       <Popover.Portal><Popover.Content aria-label={`${label} 계산기`} side="bottom" align="end" sideOffset={6} collisionPadding={15} style={{maxHeight:"var(--radix-popover-content-available-height)"}} className="z-[60] flex overflow-y-auto w-72 max-w-[calc(100vw-30px)] flex-col gap-3 rounded-[var(--radius-ui)] border border-black-010 bg-white p-4 shadow-modal">

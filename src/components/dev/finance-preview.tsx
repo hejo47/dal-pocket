@@ -26,10 +26,10 @@ function PreviewForm({ today }: { today: string }) {
   const flow = cashFlow(data, today.slice(0, 7), today);
   return <div className="flex flex-col gap-5">
     <h1 className="text-xl font-semibold">정산 로컬 확인</h1><p className="text-sm text-black-030">실제 계정에 저장되지 않는 확인용 화면입니다.</p>
-    <SettlementSummaryForm month={today.slice(0, 7)} today={today} data={data} onStatement={(amount, date, memo, completed, expenseId) => {
-      setData(saveSettlementStatement(data, { id: expenseId ?? data.expenses.find((item) => item.date.slice(0, 7) === date.slice(0, 7) && data.finance!.payments[item.id]?.statement)?.id ?? crypto.randomUUID(), amount, date, memo }, completed)); return true;
-    }} onComplete={(month) => {
-      try { setData(completeNetSettlement(data, month, today)); return true; } catch { return false; }
+    <SettlementSummaryForm month={today.slice(0, 7)} today={today} data={data} onStatement={(amount, date, memo, completed, expenseId, method) => {
+      setData(saveSettlementStatement(data, { id: expenseId ?? data.expenses.find((item) => item.date.slice(0, 7) === date.slice(0, 7) && data.finance!.payments[item.id]?.statement)?.id ?? crypto.randomUUID(), amount, date, memo }, completed, method)); return true;
+    }} onComplete={(month, method) => {
+      try { setData(completeNetSettlement(data, month, today, method)); return true; } catch { return false; }
     }} onDelete={(id) => {
       try { setData(removeSettlementPayable(data, id)); return true; } catch { return false; }
     }} />

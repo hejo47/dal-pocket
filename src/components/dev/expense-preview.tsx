@@ -24,7 +24,7 @@ function ExpensePreviewForm({ today }: { today: string }) {
     closeEditor: () => setEditor((current) => ({ ...current, open: false })),
     restoreEditorFocus: () => {}, deleteExpense: () => {},
     saveExpense: (amount) => {
-      setResult(`${formatMoney(amount)}원 · ${editor.draft.payment?.split === 1 ? "나눠 결제 없음" : `${editor.draft.payment?.split}명으로 나눔 · 내 부담 ${formatMoney(paymentOwnAmount({gross:amount,split:editor.draft.payment?.split??1,shares:editor.draft.payment?.shares}))}원`}`);
+      setResult(`${formatMoney(amount)}원 · ${editor.draft.payment?.split === 1 ? "정산 없음" : `${editor.draft.payment?.split}명으로 나눔 · 내 부담 ${formatMoney(paymentOwnAmount({gross:amount,split:editor.draft.payment?.split??1,shares:editor.draft.payment?.shares}))}원`}`);
       setEditor((current) => ({ ...current, open: false }));
     },
   };

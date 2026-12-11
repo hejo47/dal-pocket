@@ -5,7 +5,7 @@ import type { ReactNode } from "react";
 
 import { CATEGORIES, getPeriod, getPeriodExpenses, todayInSeoul } from "@/lib/pocket";
 import { financeOf, financeSummary, linkPlanExpenses, paymentOwnAmount, saveSettlementStatement, recordNetSettlement, setPayableCompleted, removeSettlementPayable, completeNetSettlement } from "@/lib/finance";
-import type { Finance, Payment } from "@/lib/finance";
+import type { Finance, Payment, SettlementMethod } from "@/lib/finance";
 import type { BudgetMode, Category, Expense, FontPreferences, PocketData } from "@/lib/pocket";
 import { getServerSnapshot, getSnapshot, loadServerCopy, retryCloud, subscribe, setPocketAccount, updatePocket as updateStoredPocket } from "@/lib/pocket-storage";
 import { createClient } from "@/lib/supabase/client";
@@ -45,11 +45,11 @@ function usePocketController(snapshot: ReturnType<typeof getSnapshot>) {
     const persisted = updatePocket((current) => ({ ...current, finance, isDemo: false, expenses: current.isDemo ? [] : current.expenses }));
     notify("저장했습니다.", persisted);
   }
-  function registerSettlementStatement(amount: number, date: string, memo: string, completed?: boolean, expenseId?: string) {
+  function registerSettlementStatement(amount: number, date: string, memo: string, completed?: boolean, expenseId?: string, method: SettlementMethod = "offset") {
     const newId = crypto.randomUUID();
     try { const persisted = updatePocket((current) => {
       const existing = current.expenses.find((item) => expenseId ? item.id === expenseId : item.date.slice(0, 7) === date.slice(0, 7) && financeOf(current).payments[item.id]?.statement);
-      return saveSettlementStatement(current, { id: existing?.id ?? newId, amount, date, memo: memo.trim() }, completed);
+      return saveSettlementStatement(current, { id: existing?.id ?? newId, amount, date, memo: memo.trim() }, completed, method);
     }); notify("보낼 정산을 저장했습니다.", persisted); return true; }
     catch { notify("정산 금액과 상태를 확인해주세요."); return false; }
   }
@@ -67,8 +67,8 @@ function usePocketController(snapshot: ReturnType<typeof getSnapshot>) {
       } } : undefined }); return true;
     } catch { notify("삭제할 정산 내역을 확인해주세요."); return false; }
   }
-  function completeSettlement(month: string) {
-    try { const persisted = updatePocket((current) => completeNetSettlement(current, month, today)); notify("정산을 완료했습니다.", persisted); return true; }
+  function completeSettlement(month: string, method: SettlementMethod = "offset") {
+    try { const persisted = updatePocket((current) => completeNetSettlement(current, month, today, method)); notify("정산을 완료했습니다.", persisted); return true; }
     catch { notify("정산 금액을 확인해주세요."); return false; }
   }
   function settleNetAmount(direction: "received" | "sent", amount: number, date: string) {

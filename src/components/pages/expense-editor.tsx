@@ -8,7 +8,7 @@ import { CalculatorAmountField } from "@/components/ui/calculator-amount-field";
 import { ChoiceButtons } from "@/components/ui/choice-buttons";
 import { Switch } from "@/components/ui/switch";
 import { SettlementEditor } from "@/components/pages/settlement-editor";
-import { settlementRecords, repaymentRecords, paymentOwnAmount, equalPaymentShares, validPaymentShares, settlementNetting } from "@/lib/finance";
+import { settlementRecords, repaymentRecords, paymentOwnAmount, equalPaymentShares, validPaymentShares, settlementNetting, nonCashSettlementAmount, settlementSummary, payableSummary } from "@/lib/finance";
 import { usePocket } from "@/components/providers/pocket-provider";
 import { ActionButtonRow } from "@/components/ui/action-button-row";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -30,7 +30,7 @@ export function ExpenseEditorForm({ pocket }: { pocket: ExpenseEditorController 
   const updatePayment = (patch: Partial<typeof payment>) => updateDraft({ payment: { ...payment, ...patch } });
   const editing = editor.expenseId !== null;
   const [splitEnabled, setSplitEnabled] = useState(payment.split > 1 || payment.paidBy === "other");
-  const hasSettlements = settlementRecords(payment).length > 0 || repaymentRecords(payment).length > 0 || (payment.cashReceipts?.length ?? 0) > 0;
+  const hasSettlements = settlementRecords(payment).length > 0 || repaymentRecords(payment).length > 0 || (payment.cashReceipts?.length ?? 0) > 0 || (payment.nonCashSettlements?.length ?? 0) > 0;
   const offsetAmount = editor.expenseId ? settlementNetting(pocket.data, pocket.today.slice(0, 7)).offsets[editor.expenseId] ?? 0 : 0;
   function toggleSplit(enabled: boolean) {
     if (!enabled && hasSettlements) return;
@@ -49,6 +49,8 @@ export function ExpenseEditorForm({ pocket }: { pocket: ExpenseEditorController 
     if (payment.shares && !validPaymentShares(payment)) { setError("각자 부담액의 합계를 전체 결제 금액과 맞춰주세요."); return; }
     if (settlementRecords(payment).reduce((sum,receipt)=>sum+receipt.count,0) > payment.split - 1) { setError("이미 정산받은 인원보다 나눌 인원이 작습니다. 정산 기록을 먼저 수정해주세요."); return; }
     if (repaymentRecords(payment).reduce((sum, sent) => sum + sent.amount, 0) > paymentOwnAmount(payment)) { setError("이미 보낸 정산금보다 내 부담액이 작습니다. 송금 상태를 먼저 수정해주세요."); return; }
+    const settledAmount = nonCashSettlementAmount(payment) + (payment.paidBy === "other" ? payableSummary(payment).sentAmount : settlementSummary(payment).receivedAmount);
+    if (settledAmount > (payment.paidBy === "other" ? paymentOwnAmount(payment) : payment.gross - paymentOwnAmount(payment))) { setError("금액이 이미 정산한 금액보다 작습니다."); return; }
     setError("");
     pocket.saveExpense(amount);
   }
@@ -60,13 +62,13 @@ export function ExpenseEditorForm({ pocket }: { pocket: ExpenseEditorController 
       <DialogHeader><DialogTitle>{editing ? "지출 수정" : "지출 추가"}</DialogTitle><DialogDescription>금액과 카테고리를 입력해주세요.</DialogDescription></DialogHeader>
       <form id="expense-form" onSubmit={submit} className="flex min-h-0 flex-col gap-5">
         <div className="pocket-dialog-scroll flex flex-col gap-5">
-          <div className="flex flex-col gap-2"><FieldLabel htmlFor="expense-amount" required>{splitEnabled ? "전체 결제 금액" : "지출 금액"}</FieldLabel><div className="flex items-center gap-2 rounded-[var(--radius-ui)] border border-black-010 px-3 py-3"><TextField id="expense-amount" required inputMode="numeric" autoComplete="off" placeholder="0" className="font-numbers border-0 px-0 py-0 text-3xl" value={editor.draft.amount ? formatMoney(parseAmount(editor.draft.amount)) : ""} onChange={(event) => { updateDraft({ amount: event.target.value.replace(/\D/g, "").slice(0, 9) }); setError(""); }} /><span className="text-sm text-black-030">원</span></div></div>
+          <div className="flex flex-col gap-2"><FieldLabel htmlFor="expense-amount" required>{splitEnabled ? "전체 결제 금액" : "지출 금액"}</FieldLabel><CalculatorAmountField id="expense-amount" label={splitEnabled ? "전체 결제 금액" : "지출 금액"} size="large" placeholder="0" value={editor.draft.amount} onChange={(amount) => { updateDraft({ amount }); setError(""); }} /></div>
 
           <div className="flex flex-col gap-3">
             {payment.paidBy !== "other" && <div className="flex flex-col gap-2"><p className="text-sm font-medium">결제 방법</p><ChoiceButtons label="결제 방법" value={payment.method} options={[{value:"card",label:"신용카드"},{value:"cash",label:"현금·체크카드"}]} onChange={(method) => updatePayment({method})} /></div>}
           <section className="flex flex-col gap-3 rounded-[var(--radius-ui)] border border-black-010 p-3" aria-labelledby="expense-split-label">
-            <div className="flex items-center justify-between gap-4"><div className="flex min-w-0 flex-col gap-1"><div className="flex items-center gap-2"><FieldLabel htmlFor="expense-split-enabled"><span id="expense-split-label">나눠 결제</span></FieldLabel><span className="rounded bg-black-002 px-1.5 py-0.5 text-xs text-black-030">선택</span></div></div><Switch id="expense-split-enabled" aria-labelledby="expense-split-label" checked={splitEnabled} disabled={hasSettlements} onCheckedChange={toggleSplit} /></div>
-            {hasSettlements && <FieldHint>정산 기록이 있는 지출은 나눠 결제를 유지해요.</FieldHint>}
+            <div className="flex items-center justify-between gap-4"><div className="flex min-w-0 flex-col gap-1"><div className="flex items-center gap-2"><FieldLabel htmlFor="expense-split-enabled"><span id="expense-split-label">정산 받기</span></FieldLabel><span className="rounded bg-black-002 px-1.5 py-0.5 text-xs text-black-030">선택</span></div></div><Switch id="expense-split-enabled" aria-labelledby="expense-split-label" checked={splitEnabled} disabled={hasSettlements} onCheckedChange={toggleSplit} /></div>
+            {hasSettlements && <FieldHint>정산 기록이 있는 지출은 정산 받기를 유지해요.</FieldHint>}
             {splitEnabled && <div className="flex flex-col gap-2 border-t border-black-010 pt-3">
               <FieldLabel htmlFor="expense-split">나눌 인원 (본인 포함)</FieldLabel>
               <TextField id="expense-split" disabled={Boolean(payment.shares && hasSettlements)} type="text" inputMode="numeric" required maxLength={3} placeholder="본인 포함 인원수" value={splitInput} onChange={(event) => { const value=event.target.value.replace(/\D/g, ""); const count=Number(value); const nextSplit=count >= 1 && count <= 100 ? count : payment.split; updateDraft({ splitInput:value, shareInputs:undefined, payment:{...payment, shares:payment.shares && nextSplit > 1 ? equalPaymentShares(payment.gross,nextSplit) : undefined, settlements:settlementRecords(payment), split:nextSplit} }); setError(""); }} />

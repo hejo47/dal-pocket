@@ -8,7 +8,8 @@ export type Installment = MoneyEntry & { months: number };
 export type FixedExpense = MoneyEntry & { kind?: "utilities" | "savings"; endMonth?: string; includeInBudget?: boolean; method?: "cash" | "card"; cadence?: "monthly" | "sessions"; sessionsPerPayment?: number; sessionDates?: string[]; paymentDates?: string[]; sessionIntervalDays?: number; nextSessionDate?: string };
 export type Settlement = { count: number; date: string; person?: number };
 export type Repayment = { amount: number; date: string };
-export type Payment = { statement?: boolean; shares?: number[]; cashReceipts?: Repayment[]; paidBy?: "self" | "other"; repayments?: Repayment[]; gross: number; split: number; method: "cash" | "card"; settled: boolean; settledDate: string; note?: string; groceries?: boolean; settlements?: Settlement[] };
+export type SettlementMethod = "offset" | "cash";
+export type Payment = { statement?: boolean; shares?: number[]; cashReceipts?: Repayment[]; nonCashSettlements?: Repayment[]; paidBy?: "self" | "other"; repayments?: Repayment[]; gross: number; split: number; method: "cash" | "card"; settled: boolean; settledDate: string; note?: string; groceries?: boolean; settlements?: Settlement[] };
 export type Finance = {
   months: Record<string, { budget: number; groceries: number }>;
   openingBalance: number; openingDate: string; billingDay: number; closingDay?: number; billingOffset?: number;
@@ -41,6 +42,7 @@ export function isFinance(value: unknown): value is Finance {
     && (!data.payments || Object.values(data.payments).every((item) => item && validPaymentShares(item)))
     && (!data.payments || Object.values(data.payments).every((item) => item && (item.statement === undefined || typeof item.statement === "boolean") && (!item.statement || item.paidBy === "other" && item.split === 1)))
     && (!data.payments || Object.values(data.payments).every((item) => item && (item.cashReceipts === undefined || Array.isArray(item.cashReceipts) && item.cashReceipts.length <= 100 && item.cashReceipts.every((receipt) => receipt && Number.isSafeInteger(receipt.amount) && receipt.amount > 0 && isDateKey(receipt.date)) && (item.paidBy !== "other" || item.cashReceipts.length === 0) && settlementSummary(item).receivedAmount <= Math.max(0, item.gross - paymentOwnAmount(item)))))
+    && (!data.payments || Object.values(data.payments).every((item) => item && (item.nonCashSettlements === undefined || Array.isArray(item.nonCashSettlements) && item.nonCashSettlements.length <= 100 && item.nonCashSettlements.every((record) => record && Number.isSafeInteger(record.amount) && record.amount > 0 && isDateKey(record.date)) && nonCashSettlementAmount(item) + (item.paidBy === "other" ? payableSummary(item).sentAmount : settlementSummary(item).receivedAmount) <= (item.paidBy === "other" ? paymentOwnAmount(item) : Math.max(0, item.gross - paymentOwnAmount(item))))))
     && !!data.payments && typeof data.payments === "object" && Object.values(data.payments).every((item) => item && amount(item.gross) && (item.paidBy === undefined || ["self", "other"].includes(item.paidBy)) && (item.repayments === undefined || Array.isArray(item.repayments) && item.repayments.length <= 100 && item.repayments.every((sent) => Number.isSafeInteger(sent.amount) && sent.amount > 0 && isDateKey(sent.date)) && (item.paidBy !== "other" || item.repayments.reduce((sum, sent) => sum + sent.amount, 0) <= paymentOwnAmount(item))) && Number.isInteger(item.split) && item.split >= 1 && item.split <= 100 && ["cash", "card"].includes(item.method) && (item.groceries === undefined || typeof item.groceries === "boolean") && (item.settlements === undefined || Array.isArray(item.settlements) && item.settlements.length <= 100 && item.settlements.every((receipt) => receipt && Number.isInteger(receipt.count) && receipt.count > 0 && isDateKey(receipt.date)) && (item.paidBy === "other" || item.settlements.reduce((sum,receipt) => sum + receipt.count, 0) <= item.split - 1)) && typeof item.settled === "boolean" && isDateKey(item.settledDate) && (item.note === undefined || typeof item.note === "string" && item.note.length <= 200));
 }
 // Resolve actual records, so editing/deleting a linked expense updates the result too.
@@ -115,7 +117,10 @@ export function settlementSummary(payment: Payment, ownAmount = paymentOwnAmount
   for (const receipt of settlementAmounts(payment, ownAmount)) {
     if (!through || receipt.date <= through) { count += receipt.count; receivedAmount += receipt.amount; }
   }
-  return { people, count, total, receivedAmount, outstanding: Math.max(0, total - receivedAmount - offsetAmount) };
+  return { people, count, total, receivedAmount, outstanding: Math.max(0, total - receivedAmount - nonCashSettlementAmount(payment, through) - offsetAmount) };
+}
+export function nonCashSettlementAmount(payment: Payment, through?: string) {
+  return (Array.isArray(payment.nonCashSettlements) ? payment.nonCashSettlements : []).filter((record) => record && (!through || record.date <= through)).reduce((sum, record) => sum + record.amount, 0);
 }
 export function repaymentRecords(payment: Payment): Repayment[] {
   return payment.paidBy === "other" ? payment.repayments ?? [] : [];
@@ -123,7 +128,7 @@ export function repaymentRecords(payment: Payment): Repayment[] {
 export function payableSummary(payment: Payment, ownAmount = paymentOwnAmount(payment), through?: string, offsetAmount = 0) {
   const total = payment.paidBy === "other" ? ownAmount : 0;
   const sentAmount = repaymentRecords(payment).filter((sent) => !through || sent.date <= through).reduce((sum, sent) => sum + sent.amount, 0);
-  return { total, sentAmount, outstanding: Math.max(0, total - sentAmount - offsetAmount) };
+  return { total, sentAmount, outstanding: Math.max(0, total - sentAmount - nonCashSettlementAmount(payment, through) - offsetAmount) };
 }
 export function resizeRepayments(payment: Payment, amount: number, date: string): Repayment[] {
   let remaining = amount;
@@ -169,11 +174,11 @@ export function settlementNetting(data: PocketData, month: string, through = get
 
 export function addSettlementPayable(data: PocketData, entry: MoneyEntry): PocketData {
   const finance = financeOf(data), existing = data.expenses.find((item) => item.id === entry.id), previous = finance.payments[entry.id];
-  if (!isDateKey(entry.date) || !Number.isSafeInteger(entry.amount) || entry.amount < 0 || entry.amount > 100_000_000 || !entry.id || existing && !previous?.statement || entry.memo.length > 80 || !entry.amount && !existing || previous && payableSummary(previous, existing?.amount).sentAmount > entry.amount) throw new Error("INVALID_SETTLEMENT_STATEMENT");
+  if (!isDateKey(entry.date) || !Number.isSafeInteger(entry.amount) || entry.amount < 0 || entry.amount > 100_000_000 || !entry.id || existing && !previous?.statement || entry.memo.length > 80 || !entry.amount && !existing || previous && payableSummary(previous, existing?.amount).sentAmount + nonCashSettlementAmount(previous) > entry.amount) throw new Error("INVALID_SETTLEMENT_STATEMENT");
   const category = data.categories.includes("데이트") ? "데이트" : data.categories.includes("기타") ? "기타" : data.categories[0];
   if (!entry.amount) return { ...data, expenses: data.expenses.filter((item) => item.id !== entry.id) };
   const expense = { ...entry, memo: entry.memo || "상대 정산표", category: existing?.category ?? category };
-  return { ...data, isDemo: false, expenses: existing ? data.expenses.map((item) => item.id === entry.id ? expense : item) : [expense, ...data.expenses], finance: { ...finance, nettingFrom: finance.nettingFrom && finance.nettingFrom < entry.date ? finance.nettingFrom : entry.date, payments: { ...finance.payments, [entry.id]: { statement: true, gross: entry.amount, split: 1, paidBy: "other", method: "cash", settled: existing?.amount === entry.amount ? previous?.settled ?? false : false, settledDate: previous?.settled ? previous.settledDate : entry.date, repayments: previous?.repayments } } } };
+  return { ...data, isDemo: false, expenses: existing ? data.expenses.map((item) => item.id === entry.id ? expense : item) : [expense, ...data.expenses], finance: { ...finance, nettingFrom: finance.nettingFrom && finance.nettingFrom < entry.date ? finance.nettingFrom : entry.date, payments: { ...finance.payments, [entry.id]: { statement: true, gross: entry.amount, split: 1, paidBy: "other", method: "cash", settled: existing?.amount === entry.amount ? previous?.settled ?? false : false, settledDate: previous?.settled ? previous.settledDate : entry.date, repayments: previous?.repayments, nonCashSettlements: previous?.nonCashSettlements } } } };
 }
 
 export function recordNetSettlement(data: PocketData, direction: "received" | "sent", amount: number, date: string): PocketData {
@@ -196,10 +201,12 @@ export function recordNetSettlement(data: PocketData, direction: "received" | "s
   return { ...data, finance: { ...finance, payments } };
 }
 
-export function setPayableCompleted(data: PocketData, expenseId: string, completed: boolean, date: string): PocketData {
+export function setPayableCompleted(data: PocketData, expenseId: string, completed: boolean, date: string, method: SettlementMethod = "cash"): PocketData {
   const finance = financeOf(data), expense = data.expenses.find((item) => item.id === expenseId), payment = finance.payments[expenseId];
   if (!expense || payment?.paidBy !== "other" || !isDateKey(date) || date < expense.date) throw new Error("INVALID_PAYABLE_STATUS");
-  return { ...data, finance: { ...finance, payments: { ...finance.payments, [expenseId]: { ...payment, settled: completed, settledDate: date, repayments: resizeRepayments(payment, completed ? expense.amount : 0, date) } } } };
+  const nonCashSettlements = !completed ? [] : method === "offset" ? [...(payment.nonCashSettlements ?? []), ...(payableSummary(payment, expense.amount).outstanding > 0 ? [{ date, amount: payableSummary(payment, expense.amount).outstanding }] : [])] : payment.nonCashSettlements;
+  const repayments = completed && method === "offset" ? payment.repayments : resizeRepayments(payment, completed ? Math.max(0, expense.amount - nonCashSettlementAmount(payment)) : 0, date);
+  return { ...data, finance: { ...finance, payments: { ...finance.payments, [expenseId]: { ...payment, settled: completed, settledDate: date, repayments, nonCashSettlements } } } };
 }
 
 export function removeSettlementPayable(data: PocketData, expenseId: string): PocketData {
@@ -209,19 +216,29 @@ export function removeSettlementPayable(data: PocketData, expenseId: string): Po
   return { ...data, expenses: data.expenses.filter((item) => item.id !== expenseId), finance: { ...finance, payments } };
 }
 
-export function saveSettlementStatement(data: PocketData, entry: MoneyEntry, completed?: boolean): PocketData {
+export function saveSettlementStatement(data: PocketData, entry: MoneyEntry, completed?: boolean, method: SettlementMethod = "cash"): PocketData {
   const finance = financeOf(data), existing = finance.payments[entry.id];
   const nextData = completed === false && existing ? setPayableCompleted(data, entry.id, false, entry.date) : data;
   const next = addSettlementPayable(nextData, entry);
-  return completed === true ? setPayableCompleted(next, entry.id, true, entry.date) : next;
+  return completed === true ? setPayableCompleted(next, entry.id, true, entry.date, method) : next;
 }
 
-export function completeNetSettlement(data: PocketData, month: string, date: string): PocketData {
-  if (!isDateKey(date)) throw new Error("INVALID_SETTLEMENT_DATE");
+export function completeNetSettlement(data: PocketData, month: string, date: string, method: SettlementMethod = "offset"): PocketData {
+  if (!isDateKey(date) || !["offset", "cash"].includes(method)) throw new Error("INVALID_SETTLEMENT_DATE");
   const finance = financeOf(data), net = settlementNetting(data, month, date);
-  let next = net.netReceivable > 0 ? recordNetSettlement(data, "received", net.netReceivable, date) : net.netPayable > 0 ? recordNetSettlement(data, "sent", net.netPayable, date) : { ...data, finance: { ...finance, nettingFrom: finance.nettingFrom && finance.nettingFrom < date ? finance.nettingFrom : date } };
+  let next = method === "cash" && net.netReceivable > 0 ? recordNetSettlement(data, "received", net.netReceivable, date) : method === "cash" && net.netPayable > 0 ? recordNetSettlement(data, "sent", net.netPayable, date) : { ...data, finance: { ...finance, nettingFrom: finance.nettingFrom && finance.nettingFrom < date ? finance.nettingFrom : date } };
   const nextFinance = financeOf(next), payments = { ...nextFinance.payments };
-  for (const { expense } of net.payables) payments[expense.id] = { ...payments[expense.id], settled: true, settledDate: date };
+  if (method === "offset") {
+    let remaining = Math.max(net.netReceivable, net.netPayable);
+    for (const item of net.netReceivable > 0 ? net.receivables : net.payables) {
+      const amount = Math.min(remaining, item.amount - (net.offsets[item.expense.id] ?? 0));
+      if (amount <= 0) continue;
+      const payment = payments[item.expense.id];
+      payments[item.expense.id] = { ...payment, settlements: settlementRecords(payment), nonCashSettlements: [...(payment.nonCashSettlements ?? []), { amount, date }] };
+      remaining -= amount;
+    }
+  }
+  for (const { expense } of net.payables) payments[expense.id] = { ...payments[expense.id], settled: true, settledDate: payments[expense.id].settled ? payments[expense.id].settledDate : date };
   next = { ...next, finance: { ...nextFinance, payments } };
   return next;
 }
@@ -552,14 +569,11 @@ export function cashFlow(data: PocketData, month: string, asOf = todayInSeoul())
       if (expense.date.slice(0, 7) === month) cashMonth += gross;
     }
     if (payment) {
-      const total = Math.max(0, gross - expense.amount);
-      let paidAsOfEnd = 0;
       for (const receipt of settlementAmounts(payment, expense.amount)) {
-        if (receipt.date <= end) paidAsOfEnd += receipt.amount;
         if (inRange(receipt.date)) received += receipt.amount;
         if (receipt.date.slice(0, 7) === month) receivedMonth += receipt.amount;
       }
-      if (expense.date <= end) receivable += total - paidAsOfEnd;
+      if (expense.date <= end) receivable += settlementSummary(payment, expense.amount, end).outstanding;
       if (expense.date <= end && payment.method === "card" && dueDate.slice(0, 7) === month) {
         cardSettlements += settlementSummary(payment, expense.amount, end).receivedAmount;
       }
