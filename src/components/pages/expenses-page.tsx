@@ -14,7 +14,7 @@ import { Switch } from "@/components/ui/switch";
 import { FieldLabel } from "@/components/ui/form-field";
 import { PageSkeleton, ScreenTitle } from "@/components/ui/screen-title";
 
-import { financeOf, settlementSummary, payableSummary } from "@/lib/finance";
+import { financeOf, settlementSummary, payableSummary, settlementNetting } from "@/lib/finance";
 import { CATEGORIES, formatMoney, getPeriod, getPeriodExpenses, isDateKey, sumExpenses } from "@/lib/pocket";
 
 import { downloadSettlementPng } from "@/lib/settlement-png";
@@ -52,16 +52,17 @@ function ExpenseResults({ month, initialDate, initialCategory, initialDirection,
   const daily = !linkedMonth && pocket.dailyView;
   const periodExpenses = getPeriodExpenses(pocket.data.expenses, daily ? { start: selectedDate, end: selectedDate } : period);
   const payments = financeOf(pocket.data).payments;
+  const { offsets } = settlementNetting(pocket.data, pocket.today.slice(0, 7));
   const filtered = masked ? [] : periodExpenses.filter((expense) => {
     if (category !== "전체" && expense.category !== category) return false;
     if (!unsettledOnly) return true;
     const payment = payments[expense.id];
-    return Boolean(payment && (direction === "payable" ? payableSummary(payment, expense.amount) : settlementSummary(payment, expense.amount)).outstanding > 0);
+    return Boolean(payment && (direction === "payable" ? payableSummary(payment, expense.amount, undefined, offsets[expense.id]) : settlementSummary(payment, expense.amount, undefined, offsets[expense.id])).outstanding > 0);
   });
   const claimRows = unsettledOnly ? filtered.map((expense) => ({
     date: expense.date,
     title: expense.memo || expense.category,
-    amount: (direction === "payable" ? payableSummary(payments[expense.id], expense.amount) : settlementSummary(payments[expense.id], expense.amount)).outstanding,
+    amount: (direction === "payable" ? payableSummary(payments[expense.id], expense.amount, undefined, offsets[expense.id]) : settlementSummary(payments[expense.id], expense.amount, undefined, offsets[expense.id])).outstanding,
   })) : [];
   const outstandingTotal = claimRows.reduce((sum, row) => sum + row.amount, 0);
 

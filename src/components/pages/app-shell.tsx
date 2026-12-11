@@ -59,7 +59,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [planOpen, setPlanOpen] = useState(false);
   const signedIn = pocket.authState === "signed-in";
   const checkingAuth = pocket.authState === "checking";
-  const localExpensePreview = process.env.NODE_ENV === "development" && pathname === "/dev/expense-preview";
+  const localExpensePreview = process.env.NODE_ENV === "development" && (pathname === "/dev/expense-preview" || pathname === "/dev/finance-preview");
 
   const showAdd = pathname !== "/budget" && pathname !== "/calendar" && pathname !== "/finance" && pathname !== "/account";
   return <div className="mx-auto flex min-h-dvh w-full max-w-page flex-col border-x border-black-010 bg-white">

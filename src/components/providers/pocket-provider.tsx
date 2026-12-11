@@ -4,7 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, us
 import type { ReactNode } from "react";
 
 import { CATEGORIES, getPeriod, getPeriodExpenses, todayInSeoul } from "@/lib/pocket";
-import { financeOf, financeSummary, linkPlanExpenses, paymentOwnAmount } from "@/lib/finance";
+import { financeOf, financeSummary, linkPlanExpenses, paymentOwnAmount, saveSettlementStatement, recordNetSettlement, setPayableCompleted, removeSettlementPayable, completeNetSettlement } from "@/lib/finance";
 import type { Finance, Payment } from "@/lib/finance";
 import type { BudgetMode, Category, Expense, FontPreferences, PocketData } from "@/lib/pocket";
 import { getServerSnapshot, getSnapshot, loadServerCopy, retryCloud, subscribe, setPocketAccount, updatePocket as updateStoredPocket } from "@/lib/pocket-storage";
@@ -44,6 +44,36 @@ function usePocketController(snapshot: ReturnType<typeof getSnapshot>) {
   function saveFinance(finance: Finance) {
     const persisted = updatePocket((current) => ({ ...current, finance, isDemo: false, expenses: current.isDemo ? [] : current.expenses }));
     notify("저장했습니다.", persisted);
+  }
+  function registerSettlementStatement(amount: number, date: string, memo: string, completed?: boolean, expenseId?: string) {
+    const newId = crypto.randomUUID();
+    try { const persisted = updatePocket((current) => {
+      const existing = current.expenses.find((item) => expenseId ? item.id === expenseId : item.date.slice(0, 7) === date.slice(0, 7) && financeOf(current).payments[item.id]?.statement);
+      return saveSettlementStatement(current, { id: existing?.id ?? newId, amount, date, memo: memo.trim() }, completed);
+    }); notify("보낼 정산을 저장했습니다.", persisted); return true; }
+    catch { notify("정산 금액과 상태를 확인해주세요."); return false; }
+  }
+  function completePayable(expenseId: string, completed: boolean) {
+    try { const persisted = updatePocket((current) => setPayableCompleted(current, expenseId, completed, today)); notify(completed ? "정산 완료로 저장했습니다." : "미정산으로 변경했습니다.", persisted); return true; }
+    catch { notify("정산 상태를 확인해주세요."); return false; }
+  }
+  function deletePayable(expenseId: string) {
+    const expense = data.expenses.find((item) => item.id === expenseId), payment = financeOf(data).payments[expenseId];
+    if (!expense || !payment) return false;
+    try { const persisted = updatePocket((current) => removeSettlementPayable(current, expenseId));
+      setNotice({ message: "보낼 정산을 삭제했습니다.", action: persisted ? { label: "되돌리기", onClick: () => {
+        updatePocket((current) => current.expenses.some((item) => item.id === expenseId) ? current : { ...current, expenses: [...current.expenses, expense], finance: { ...financeOf(current), payments: { ...financeOf(current).payments, [expenseId]: payment } } });
+        notify("보낼 정산을 복원했습니다.");
+      } } : undefined }); return true;
+    } catch { notify("삭제할 정산 내역을 확인해주세요."); return false; }
+  }
+  function completeSettlement(month: string) {
+    try { const persisted = updatePocket((current) => completeNetSettlement(current, month, today)); notify("정산을 완료했습니다.", persisted); return true; }
+    catch { notify("정산 금액을 확인해주세요."); return false; }
+  }
+  function settleNetAmount(direction: "received" | "sent", amount: number, date: string) {
+    try { const persisted = updatePocket((current) => recordNetSettlement(current, direction, amount, date)); notify(direction === "received" ? "받은 정산을 저장했습니다." : "보낸 정산을 저장했습니다.", persisted); return true; }
+    catch { notify("남은 정산 금액을 확인해주세요."); return false; }
   }
   function saveMonthlyBudget(month: string, budget: number, groceries: number, weekStartsOn: number) {
     const persisted = updatePocket((current) => {
@@ -126,6 +156,7 @@ function usePocketController(snapshot: ReturnType<typeof getSnapshot>) {
       finance.payments = { ...finance.payments, [expense.id]: { gross: amount, split: 1, method: "card", settled: false, settledDate: today, ...draft.payment } };
       finance.payments[expense.id].gross = amount;
       finance.payments[expense.id].groceries = draft.category === "식비" && Boolean(draft.payment?.groceries);
+      finance.payments[expense.id].statement = Boolean(draft.payment?.statement && draft.payment.paidBy === "other" && draft.payment.split === 1);
       if (expenseId) return { ...current, finance, expenses: current.expenses.map((item) => item.id === expenseId ? expense : item) };
       return { ...current, finance, isDemo: false, expenses: [expense, ...(current.isDemo ? [] : current.expenses)] };
     });
@@ -153,7 +184,7 @@ function usePocketController(snapshot: ReturnType<typeof getSnapshot>) {
   }
 
   return { data, today, ready, storage, retryCloud, loadServerCopy, period, expenses, summary, category, setCategory, dailyView, setMode,
-    saveBudget, saveMonthlyBudget, saveFinance, addCategory, deleteCategory, moveCategory, notice, dismissNotice, editor, openEditor, savePlanLinks, closeEditor,
+    saveBudget, saveMonthlyBudget, saveFinance, registerSettlementStatement, settleNetAmount, completePayable, deletePayable, completeSettlement, addCategory, deleteCategory, moveCategory, notice, dismissNotice, editor, openEditor, savePlanLinks, closeEditor,
     updateDraft, saveExpense, deleteExpense, restoreEditorFocus, startOwnRecords, saveFonts };
 }
 

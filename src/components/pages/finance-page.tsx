@@ -13,6 +13,7 @@ import { InfoPopover } from "@/components/ui/info-popover";
 import { MoneyRow } from "@/components/ui/money-row";
 import { SettlementCarryover } from "@/components/pages/settlement-carryover";
 import { SavingsSection } from "@/components/pages/savings-section";
+import { DebtRepayments } from "@/components/pages/debt-repayments";
 import { InstallmentsSection } from "@/components/pages/installments-section";
 import { FixedExpenses } from "@/components/pages/fixed-expenses";
 import { useSearchParams } from "next/navigation";
@@ -69,6 +70,7 @@ function FinanceView({ initialMonth }: { initialMonth: string }) {
        <MoneyRow label="이달 수입" amount={flow.incomeMonth} />
        <MoneyRow label="이달 받은 정산" amount={flow.receivedMonth} />
        <MoneyRow label="이달 출금" amount={-flow.outflowMonth} />
+       {flow.debtRepaymentMonth > 0 && <MoneyRow label="상환" amount={-flow.debtRepaymentMonth} nested />}
        <MoneyRow label="이달 순저축" amount={-flow.savingsMonthTransfer} />
        <MoneyRow label="월말 예상 현금 잔액" amount={flow.balance} balance />
      </dl></InfoPopover>}>
@@ -83,6 +85,7 @@ function FinanceView({ initialMonth }: { initialMonth: string }) {
  <SettlementCarryover month={month} key={`settlements-${month}`} />
  <SpendingBreakdown month={month} />
  <div id="savings" className="scroll-mt-4"><SavingsSection month={month} key={`savings-${month}`} /></div>
+ <DebtRepayments month={month} key={`debt-${month}`} />
  <Dialog open={settingsOpen} onOpenChange={setSettingsOpen}>
  <DialogContent><DialogHeader><DialogTitle>현금·카드 설정</DialogTitle><DialogDescription>현금 잔액의 시작일과 카드 출금 기준을 설정해요.</DialogDescription></DialogHeader>
  <form className="pocket-dialog-scroll flex flex-col gap-3" onSubmit={(event)=>{event.preventDefault();save({...finance,openingBalance:Number(balance),openingDate,billingDay:Number(billingDay),closingDay:Number(closingDay),billingOffset:Number(billingOffset)});setSettingsOpen(false);}}>

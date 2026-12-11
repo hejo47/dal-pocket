@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { calculateMoneyExpression } from "../src/lib/money-calculator.ts";
 import { createDemoData, getCalendarMonth, getPeriod, offsetDate, isPocketData } from "../src/lib/pocket.ts";
-import { allocatedBudget, cashFlow, dailySpendingAllowance, settlementSummary, unsettledExpenses, resizeSettlements, fixedDueDate, fixedTotal, foodBudgetSummary, emptyFinance, financeSummary, installmentDue, isFinance, monthSettings, planSummary, linkPlanExpenses, dailyBudgetStatus, payableSummary, resizeRepayments, changeSessionStart, installmentSummary, changeSessionRecordDate, settlementCarryover, linkFixedSaving, fixedSavingForMonth, completeFixedSaving, monthlyOutlook, fixedOutflowsForMonth, paymentOwnAmount, equalPaymentShares, validPaymentShares, sessionSchedule, sessionForecast, expectedSessionTotal } from "../src/lib/finance.ts";
+import { allocatedBudget, cashFlow, dailySpendingAllowance, settlementSummary, unsettledExpenses, resizeSettlements, fixedDueDate, fixedTotal, foodBudgetSummary, emptyFinance, financeSummary, installmentDue, isFinance, monthSettings, planSummary, linkPlanExpenses, dailyBudgetStatus, payableSummary, resizeRepayments, changeSessionStart, installmentSummary, changeSessionRecordDate, settlementCarryover, linkFixedSaving, fixedSavingForMonth, completeFixedSaving, monthlyOutlook, fixedOutflowsForMonth, paymentOwnAmount, equalPaymentShares, validPaymentShares, settlementNetting, addSettlementPayable, recordNetSettlement, saveSettlementStatement, setPayableCompleted, removeSettlementPayable, completeNetSettlement, sessionSchedule, sessionForecast, expectedSessionTotal } from "../src/lib/finance.ts";
 function markGroceries(value: ReturnType<typeof data>, ids: string[]) {
   for (const id of ids) {
     const expense = value.expenses.find((item) => item.id === id)!;
@@ -974,4 +974,87 @@ test("저장 기록의 소비 금액은 직접 배분한 내 부담액과 일치
  assert.ok(isPocketData(value));
  value.expenses[0].amount=1;assert.equal(isPocketData(value),false);
  value.expenses[0].amount=0;value.finance!.payments.share.shares=undefined;assert.equal(isPocketData(value),false);
+});
+
+test("빌린 돈 상환은 현금에서만 차감하고 소비와 생활 예산에는 넣지 않는다", () => {
+ const value=data();value.finance!.openingDate="2026-11-01";value.finance!.openingBalance=560000;
+ value.finance!.debtRepayments=[{id:"debt",date:"2026-12-10",amount:310000,memo:"상환"}];
+ assert.equal(cashFlow(value,"2026-11").balance,560000);assert.equal(cashFlow(value,"2026-12").balance,250000);
+ assert.equal(cashFlow(value,"2026-12").debtRepaymentMonth,310000);assert.equal(cashFlow(value,"2027-01").outflowMonth,0);
+ assert.equal(monthlyOutlook(value,"2026-12","2026-12-10").consumed,0);assert.equal(financeSummary(value,getPeriod("monthly",1,"2026-12-10")).spent,0);
+ assert.ok(isPocketData(value));
+});
+
+function statementData() {
+ const value=data();value.finance!.openingDate="2026-11-01";value.finance!.openingBalance=200000;
+ value.expenses=[{id:"a",date:"2026-11-02",amount:30000,category:"기타",memo:"첫 결제"},{id:"b",date:"2026-11-03",amount:20000,category:"여가",memo:"두 번째 결제"}];
+ value.finance!.payments.a={gross:60000,split:2,method:"card",settled:false,settledDate:"2026-11-02"};
+ value.finance!.payments.b={gross:40000,split:2,method:"card",settled:false,settledDate:"2026-11-03"};return value;
+}
+
+test("상대 정산표 합계를 한 번 넣으면 카테고리와 관계없이 받을 총액에서 상쇄한다", () => {
+ const value=statementData();const before=cashFlow(value,"2026-12");
+ const next=addSettlementPayable(value,{id:"statement",date:"2026-12-10",amount:30000,memo:"상대 정산표"});
+ const net=settlementNetting(next,"2026-12");assert.equal(net.receivable,50000);assert.equal(net.payable,30000);assert.equal(net.netReceivable,20000);assert.equal(net.matched,30000);
+ assert.equal(settlementCarryover(next,"2026-12").receivable,20000);assert.equal(settlementCarryover(next,"2026-12").payable,0);
+ assert.equal(cashFlow(next,"2026-12").balance,before.balance);assert.equal(cashFlow(next,"2026-12").receivedMonth,0);assert.equal(cashFlow(next,"2026-12").repaidMonth,0);
+ assert.equal(cashFlow(next,"2026-11").balance,cashFlow(value,"2026-11").balance);assert.equal(cashFlow(next,"2026-11").receivable,50000);
+ assert.equal(financeSummary(next,getPeriod("monthly",1,"2026-12-10")).spent,30000);assert.ok(isPocketData(next));
+});
+
+test("정산표와 상쇄한 차액만 한 번에 수령하고 이후 월에도 현금을 중복 가산하지 않는다", () => {
+ const value=addSettlementPayable(statementData(),{id:"statement",date:"2026-12-10",amount:30000,memo:"상대 정산표"});
+ const next=recordNetSettlement(value,"received",20000,"2026-12-10");
+ assert.equal(settlementNetting(next,"2026-12").netReceivable,0);assert.equal(settlementCarryover(next,"2026-12").receivable,0);
+ assert.equal(cashFlow(next,"2026-12").receivedMonth,20000);assert.equal(cashFlow(next,"2026-12").balance,120000);
+ assert.equal(cashFlow(next,"2027-01").receivedMonth,0);assert.equal(cashFlow(next,"2027-01").balance,120000);
+ assert.ok(isPocketData(next));assert.throws(()=>recordNetSettlement(next,"received",1,"2026-12-10"));
+});
+
+test("상대 정산표가 더 크면 보낼 차액만 송금하고 초과 송금은 거부한다", () => {
+ const value=addSettlementPayable(statementData(),{id:"statement",date:"2026-12-10",amount:70000,memo:"정산표"});
+ assert.equal(settlementNetting(value,"2026-12").netPayable,20000);assert.equal(settlementCarryover(value,"2026-12").payable,20000);
+ const next=recordNetSettlement(value,"sent",20000,"2026-12-10");
+ assert.equal(settlementNetting(next,"2026-12").netPayable,0);assert.equal(cashFlow(next,"2026-12").repaidMonth,20000);assert.equal(cashFlow(next,"2026-12").balance,80000);
+ assert.ok(isPocketData(next));assert.throws(()=>recordNetSettlement(next,"sent",1,"2026-12-10"));
+});
+
+test("부분 수령·정산표 수정 및 삭제 시 차액을 다시 계산하고 당월 미수금은 다음 달부터 상쇄한다", () => {
+ const value=addSettlementPayable(statementData(),{id:"statement",date:"2026-12-10",amount:30000,memo:"정산표"});
+ const partial=recordNetSettlement(value,"received",10000,"2026-12-10");assert.equal(settlementNetting(partial,"2026-12").netReceivable,10000);
+ const edited=structuredClone(partial);edited.expenses.find((item)=>item.id==="statement")!.amount=20000;edited.finance!.payments.statement.gross=20000;
+ assert.equal(settlementNetting(edited,"2026-12").netReceivable,20000);
+ edited.expenses=edited.expenses.filter((item)=>item.id!=="statement");assert.equal(settlementNetting(edited,"2026-12").netReceivable,40000);
+ value.expenses.push({id:"current",date:"2026-12-10",amount:5000,category:"기타",memo:"당월 결제"});value.finance!.payments.current={gross:10000,split:2,method:"card",settled:false,settledDate:"2026-12-10"};
+ assert.equal(settlementNetting(value,"2026-12").receivable,50000);assert.equal(settlementNetting(value,"2027-01").receivable,55000);
+});
+
+test("정산표 합계를 고치면 기존 한 건을 수정하며 0원으로 비우면 상쇄를 해제한다", () => {
+ const original=statementData();const entry={id:"statement",date:"2026-12-10",amount:30000,memo:"정산표"};
+ const first=addSettlementPayable(original,entry);const edited=addSettlementPayable(first,{...entry,amount:40000});
+ assert.equal(edited.expenses.length,original.expenses.length+1);assert.equal(settlementNetting(edited,"2026-12").netReceivable,10000);
+ const cleared=addSettlementPayable(edited,{...entry,amount:0});assert.equal(cleared.expenses.length,original.expenses.length);assert.equal(settlementNetting(cleared,"2026-12").netReceivable,50000);
+ assert.ok(isPocketData(cleared));assert.throws(()=>addSettlementPayable(original,{...entry,id:"a"}));
+});
+
+test("보낼 정산의 완료·취소는 실제 송금만 현금에 반영하고 삭제하면 기록을 제거한다", () => {
+ const entry={id:"statement",date:"2026-12-10",amount:30000,memo:"정산표"};
+ const pending=saveSettlementStatement(statementData(),entry,false);
+ const done=setPayableCompleted(pending,"statement",true,"2026-12-11");
+ assert.equal(done.finance!.payments.statement.settled,true);assert.equal(cashFlow(done,"2026-12").repaidMonth,30000);
+ assert.equal(cashFlow(done,"2026-12").balance,70000);
+ const again=setPayableCompleted(done,"statement",true,"2026-12-11");assert.equal(cashFlow(again,"2026-12").repaidMonth,30000);
+ const canceled=setPayableCompleted(done,"statement",false,"2026-12-11");assert.equal(cashFlow(canceled,"2026-12").repaidMonth,0);
+ const deleted=removeSettlementPayable(done,"statement");assert.equal(deleted.expenses.some((item)=>item.id==="statement"),false);assert.equal(deleted.finance!.payments.statement,undefined);assert.equal(cashFlow(deleted,"2026-12").repaidMonth,0);assert.ok(isPocketData(deleted));
+ assert.throws(()=>removeSettlementPayable(done,"a"));
+});
+
+test("상쇄 후 정산 완료 버튼은 차액만 반영하고 반복 완료·수정 시 중복 송금하지 않는다", () => {
+ const entry={id:"statement",date:"2026-12-10",amount:30000,memo:"정산표"};
+ const pending=saveSettlementStatement(statementData(),entry,false),done=completeNetSettlement(pending,"2026-12","2026-12-11");
+ assert.equal(done.finance!.payments.statement.settled,true);assert.equal(cashFlow(done,"2026-12").receivedMonth,20000);assert.equal(cashFlow(done,"2026-12").repaidMonth,0);
+ const again=completeNetSettlement(done,"2026-12","2026-12-11");assert.equal(cashFlow(again,"2026-12").receivedMonth,20000);
+ const edited=saveSettlementStatement(done,entry);assert.equal(edited.finance!.payments.statement.settled,true);assert.equal(cashFlow(edited,"2026-12").repaidMonth,0);
+ const sent=saveSettlementStatement(statementData(),entry,true);assert.equal(cashFlow(sent,"2026-12").repaidMonth,30000);assert.equal(sent.finance!.payments.statement.settled,true);
+ assert.ok(isPocketData(done));
 });

@@ -1,7 +1,7 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 
-@theme static {
+:root {
   --radius-ui: 12px;
 }
 

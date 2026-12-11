@@ -1,14 +1,19 @@
 "use client";
 
 import { Switch } from "@/components/ui/switch";
-import { FieldHint, FieldLabel, SelectField } from "@/components/ui/form-field";
-import { resizeSettlements, settlementSummary, payableSummary, resizeRepayments, settlementRecords } from "@/lib/finance";
+import { FieldHint, FieldLabel, SelectField, TextField } from "@/components/ui/form-field";
+import { resizeSettlements, settlementSummary, payableSummary, resizeRepayments, settlementRecords, resizeCashReceipts } from "@/lib/finance";
 import type { Payment, Settlement } from "@/lib/finance";
-import { formatMoney } from "@/lib/pocket";
+import { formatMoney, parseAmount } from "@/lib/pocket";
 
-export function SettlementEditor({ payment, onChange, today }: { payment: Payment; onChange: (patch: Partial<Payment>) => void; today: string }) {
-  const summary = settlementSummary(payment);
-  const payable = payableSummary(payment);
+export function SettlementEditor({ payment, onChange, today, offsetAmount = 0 }: { payment: Payment; onChange: (patch: Partial<Payment>) => void; today: string; offsetAmount?: number }) {
+  const summary = settlementSummary(payment, undefined, undefined, offsetAmount);
+  const payable = payableSummary(payment, undefined, undefined, offsetAmount);
+  if (offsetAmount > 0) return <div className="border-t border-black-010 pt-3"><FieldHint>상쇄 {formatMoney(offsetAmount)}원 · {payment.paidBy === "other" ? "보낼" : "받을"} 금액 {formatMoney(payment.paidBy === "other" ? payable.outstanding : summary.outstanding)}원</FieldHint></div>;
+  if (payment.cashReceipts !== undefined) {
+    const amount = payment.cashReceipts.reduce((sum, item) => sum + item.amount, 0);
+    return <div className="flex flex-col gap-2 border-t border-black-010 pt-3"><FieldLabel htmlFor="settlement-cash-amount">현금 받은 금액</FieldLabel><TextField id="settlement-cash-amount" inputMode="numeric" value={amount ? formatMoney(amount) : ""} onChange={(event) => onChange({ cashReceipts: resizeCashReceipts(payment, parseAmount(event.target.value.slice(0, 12)), today) })} /><FieldHint>현금 받음 {formatMoney(summary.receivedAmount)}원 · 받을 금액 {formatMoney(summary.outstanding)}원</FieldHint></div>;
+  }
   if (payment.paidBy === "other") return <div className="flex min-w-0 flex-col gap-3 border-t border-black-010 pt-3">
     <p className="text-sm font-semibold">보낼 정산</p>
     <FieldHint>내 부담 {formatMoney(payable.total)}원 · 보낸 금액 {formatMoney(payable.sentAmount)}원 · 아직 보낼 금액 {formatMoney(payable.outstanding)}원</FieldHint>

@@ -8,7 +8,7 @@ import { CalculatorAmountField } from "@/components/ui/calculator-amount-field";
 import { ChoiceButtons } from "@/components/ui/choice-buttons";
 import { Switch } from "@/components/ui/switch";
 import { SettlementEditor } from "@/components/pages/settlement-editor";
-import { settlementRecords, repaymentRecords, paymentOwnAmount, equalPaymentShares, validPaymentShares } from "@/lib/finance";
+import { settlementRecords, repaymentRecords, paymentOwnAmount, equalPaymentShares, validPaymentShares, settlementNetting } from "@/lib/finance";
 import { usePocket } from "@/components/providers/pocket-provider";
 import { ActionButtonRow } from "@/components/ui/action-button-row";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -30,7 +30,8 @@ export function ExpenseEditorForm({ pocket }: { pocket: ExpenseEditorController 
   const updatePayment = (patch: Partial<typeof payment>) => updateDraft({ payment: { ...payment, ...patch } });
   const editing = editor.expenseId !== null;
   const [splitEnabled, setSplitEnabled] = useState(payment.split > 1 || payment.paidBy === "other");
-  const hasSettlements = settlementRecords(payment).length > 0 || repaymentRecords(payment).length > 0;
+  const hasSettlements = settlementRecords(payment).length > 0 || repaymentRecords(payment).length > 0 || (payment.cashReceipts?.length ?? 0) > 0;
+  const offsetAmount = editor.expenseId ? settlementNetting(pocket.data, pocket.today.slice(0, 7)).offsets[editor.expenseId] ?? 0 : 0;
   function toggleSplit(enabled: boolean) {
     if (!enabled && hasSettlements) return;
     setSplitEnabled(enabled);
@@ -82,7 +83,7 @@ export function ExpenseEditorForm({ pocket }: { pocket: ExpenseEditorController 
               </div> : splitInput.trim() !== "" && splitValid ? <FieldHint>총 {formatMoney(payment.gross)}원 ÷ {payment.split}명 = 내 부담 {formatMoney(paymentOwnAmount(payment))}원</FieldHint> : <FieldHint>본인을 포함한 인원수를 입력하면 내 부담액을 계산해요.</FieldHint>}
               <FieldLabel htmlFor="expense-payer">누가 결제했나요?</FieldLabel>
               <SelectField id="expense-payer" disabled={hasSettlements} value={payment.paidBy ?? "self"} options={[{ value: "self", label: "내가 결제 · 받을 정산" }, { value: "other", label: "다른 사람이 결제 · 보낼 정산" }]} onChange={(event) => updatePayment({ paidBy: event.target.value as "self" | "other" })} />
-              {(payment.split > 1 || payment.paidBy === "other") && validPaymentShares(payment) && <SettlementEditor payment={payment} onChange={updatePayment} today={pocket.today} />}
+              {(payment.split > 1 || payment.paidBy === "other") && validPaymentShares(payment) && <SettlementEditor payment={payment} onChange={updatePayment} today={pocket.today} offsetAmount={offsetAmount} />}
             </div>}
           </section>
           </div>
