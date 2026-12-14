@@ -880,18 +880,52 @@ test("12월 1일 소비는 등록 지출만, 출금 예정은 전월 카드·당
   finance.payments["dec-card"] = {gross:40000,split:2,method:"card",settled:false,settledDate:"2026-12-02"};
   const second = monthlyOutlook(value,"2026-12","2026-12-02");
   assert.equal(second.consumed,20000); assert.equal(second.count,1); assert.equal(second.pending,170000);
-  assert.equal(monthlyOutlook(value,"2026-12","2026-12-16").pending,0);
-  assert.equal(monthlyOutlook(value,"2026-11","2026-12-01").pending,0);
+  const afterPayment = monthlyOutlook(value,"2026-12","2026-12-16");
+  assert.equal(afterPayment.pending,0);assert.equal(afterPayment.card,100000);assert.equal(afterPayment.fixedCash,50000);assert.equal(afterPayment.installments,20000);
+  const previousMonth = monthlyOutlook(value,"2026-11","2026-12-01");
+  assert.equal(previousMonth.pending,0);assert.equal(previousMonth.fixedCash,50000);
   assert.equal(monthlyOutlook(value,"2027-01","2026-12-02").consumed,0);
 });
 
-test("출금 예정의 고정비에는 실제 현금 결제를 기록한 학원비를 다시 넣지 않는다", () => {
+test("월 고정비는 실제 학원 결제와 예상 재결제를 보존하고 남은 예정액은 실제 결제를 다시 넣지 않는다", () => {
   const value = data();
   value.finance!.fixedExpenses = [{id:"class",date:"2026-12-01",amount:160000,memo:"학원",method:"cash",cadence:"sessions",sessionsPerPayment:4,paymentDates:["2026-12-01"],sessionDates:[],sessionIntervalDays:7,nextSessionDate:"2026-12-02"}];
   const result = monthlyOutlook(value,"2026-12","2026-12-01");
-  assert.equal(result.fixedCash,160000);
+  assert.equal(result.fixedCash,320000);
   assert.equal(result.fixedEntries[0].expected,160000);
+  assert.equal(result.pending,160000);
   assert.equal(cashFlow(value,"2026-12","2026-12-01").fixedCashMonth,320000);
+});
+
+test("결제일과 월세 날짜가 지나도 월 출금 내역은 유지하고 남은 예정액만 줄인다", () => {
+  const value=data(),finance=value.finance!;
+  finance.openingDate="2026-11-01";finance.billingDay=10;
+  value.expenses=[{id:"card",date:"2026-11-08",amount:60000,category:"기타",memo:"카드"},{id:"cash",date:"2026-12-04",amount:3000,category:"기타",memo:"현금"}];
+  finance.payments.card={gross:100000,split:2,shares:[60000,40000],method:"card",settled:false,settledDate:"2026-11-08"};
+  finance.fixedExpenses=[{id:"rent",date:"2026-11-13",amount:450000,memo:"월세",method:"cash"},{id:"subscription",date:"2026-11-02",amount:20000,memo:"구독",method:"card"},{id:"insurance",date:"2026-11-15",amount:60000,memo:"보험",method:"cash"}];
+  finance.installments=[{id:"installment",date:"2026-12-01",amount:90000,months:3,memo:"할부"}];
+  finance.debtRepayments=[{id:"debt",date:"2026-12-10",amount:10000,memo:"상환"}];
+  const initial=monthlyOutlook(value,"2026-12","2026-12-01");
+  assert.equal(initial.pending,660000);
+  for(const asOf of ["2026-12-10","2026-12-11","2026-12-14","2026-12-31","2027-01-20"]) {
+    const outlook=monthlyOutlook(value,"2026-12",asOf),flow=cashFlow(value,"2026-12",asOf);
+    assert.equal(outlook.card,100000);assert.equal(outlook.fixedCash,510000);assert.equal(outlook.fixedCard,20000);assert.equal(outlook.installments,30000);
+    assert.equal(outlook.card+outlook.fixedCash+outlook.fixedCard+outlook.installments+flow.cashMonth+flow.repaidMonth+flow.debtRepaymentMonth,flow.outflowMonth);
+    assert.equal(flow.outflowMonth,673000);
+  }
+  assert.equal(monthlyOutlook(value,"2026-12","2026-12-11").pending,510000);
+  assert.equal(monthlyOutlook(value,"2026-12","2026-12-14").pending,60000);
+  assert.equal(monthlyOutlook(value,"2026-12","2026-12-31").pending,0);
+});
+
+test("지난달 조회의 카드·고정비·할부와 받은 정산은 선택한 달 기준으로 남는다", () => {
+  const value=data(),finance=value.finance!;finance.billingDay=10;
+  value.expenses=[{id:"card",date:"2026-10-05",amount:50000,category:"기타",memo:"10월 카드"}];
+  finance.payments.card={gross:100000,split:2,method:"card",settled:false,settledDate:"2026-10-05",settlements:[{count:1,date:"2026-12-01"}]};
+  finance.fixedExpenses=[{id:"rent",date:"2026-10-13",amount:450000,memo:"월세",method:"cash"}];
+  finance.installments=[{id:"installment",date:"2026-10-01",amount:90000,months:3,memo:"할부"}];
+  const past=monthlyOutlook(value,"2026-11","2026-12-14");
+  assert.equal(past.card,100000);assert.equal(past.fixedCash,450000);assert.equal(past.installments,30000);assert.equal(past.cardSettlements,0);assert.equal(past.pending,0);
 });
 
 

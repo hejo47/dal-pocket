@@ -529,16 +529,21 @@ export function monthlyOutlook(data: PocketData, month: string, asOf = todayInSe
   const cards = data.expenses.filter((expense) => {
     const payment = finance.payments[expense.id];
     const due = cardPaymentDate(finance, expense.date);
-    return payment?.method === "card" && payment.paidBy !== "other" && due.slice(0, 7) === month && due >= asOf;
+    return payment?.method === "card" && payment.paidBy !== "other" && due.slice(0, 7) === month;
   });
   const card = cards.reduce((sum, expense) => sum + finance.payments[expense.id].gross, 0);
-  const cardSettlements = cards.reduce((sum, expense) => sum + settlementSummary(finance.payments[expense.id], expense.amount, asOf).receivedAmount, 0);
-  const fixedEntries = fixedOutflowsForMonth(data, month, asOf, asOf);
+  const end = getPeriod("monthly", data.weekStartsOn, month + "-01").end;
+  const through = asOf < end ? asOf : end;
+  const cardSettlements = cards.reduce((sum, expense) => sum + settlementSummary(finance.payments[expense.id], expense.amount, through).receivedAmount, 0);
+  const fixedEntries = fixedOutflowsForMonth(data, month, asOf);
   const fixedCash = fixedEntries.filter((entry) => entry.method === "cash").reduce((sum, entry) => sum + entry.amount, 0);
   const fixedCard = fixedEntries.filter((entry) => entry.method === "card").reduce((sum, entry) => sum + entry.amount, 0);
   const installmentDate = month + "-" + String(Math.min(finance.billingDay, monthDays(month))).padStart(2, "0");
-  const installments = installmentDate >= asOf ? finance.installments.reduce((sum, item) => sum + installmentDue(item, month), 0) : 0;
-  return { consumed: sumExpenses(recorded), count: recorded.length, card, cardSettlements, fixedEntries, fixedCash, fixedCard, installments, pending: card + fixedCash + fixedCard + installments };
+  const installments = finance.installments.reduce((sum, item) => sum + installmentDue(item, month), 0);
+  const pendingCard = cards.filter((expense) => cardPaymentDate(finance, expense.date) >= asOf).reduce((sum, expense) => sum + finance.payments[expense.id].gross, 0);
+  const pendingFixed = fixedOutflowsForMonth(data, month, asOf, asOf).reduce((sum, item) => sum + item.amount, 0);
+  const pending = pendingCard + pendingFixed + (installmentDate >= asOf ? installments : 0);
+  return { consumed: sumExpenses(recorded), count: recorded.length, card, cardSettlements, fixedEntries, fixedCash, fixedCard, installments, pending };
 }
 export function cashFlow(data: PocketData, month: string, asOf = todayInSeoul()) {
   const finance = financeOf(data);

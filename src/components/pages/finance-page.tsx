@@ -34,7 +34,7 @@ function FinanceView({ initialMonth }: { initialMonth: string }) {
  const [billingDay,setBillingDay] = useState(String(finance.billingDay)); const [closingDay,setClosingDay] = useState(String(finance.closingDay ?? 31)); const [billingOffset,setBillingOffset] = useState(String(finance.billingOffset ?? 1));
  const [registerOpen, setRegisterOpen] = useState(false);
  const [settingsOpen, setSettingsOpen] = useState(false);
- const flow = cashFlow(pocket.data,month);
+ const flow = cashFlow(pocket.data,month,pocket.today);
  const outlook = monthlyOutlook(pocket.data, month, pocket.today);
  const pending = settlementCarryover(pocket.data, month);
  const shortfall = Math.max(0, -(flow.balance + pending.receivable));
@@ -47,7 +47,7 @@ function FinanceView({ initialMonth }: { initialMonth: string }) {
    <div className="flex items-center justify-between gap-3 text-xs text-black-030"><span>지출 {outlook.count}건</span><Link className="py-1 underline underline-offset-4" href={`/expenses?month=${month}`}>소비 내역</Link></div>
    <dl className="border-t border-black-010"><MoneyRow label="이달 수입" amount={flow.incomeMonth} /></dl>
  </FinanceSummaryCard>
- <FinanceSummaryCard title="나갈 예정" amount={outlook.pending} tone="forecast">
+ <FinanceSummaryCard title="이달 출금" amount={flow.outflowMonth} tone="forecast">
    <dl>
      <MoneyRow label="카드값" amount={outlook.card} note={`받은 정산 ${formatMoney(outlook.cardSettlements)}원`} />
      <MoneyRow label="받을 정산" amount={pending.receivable} nested />
@@ -64,6 +64,11 @@ function FinanceView({ initialMonth }: { initialMonth: string }) {
      <MoneyRow label="다음 달" amount={nextInstallment} nested />
      <MoneyRow label="남은 원금" amount={flow.installmentOutstanding} nested />
    </dl></div>
+   <dl className="border-t border-black-010">
+     <MoneyRow label="현금 결제" amount={flow.cashMonth} />
+     <MoneyRow label="보낸 정산" amount={flow.repaidMonth} />
+     <MoneyRow label="상환" amount={flow.debtRepaymentMonth} />
+   </dl>
  </FinanceSummaryCard>
  <FinanceSummaryCard title={`${Number(month.slice(5))}월 월말 예상 현금 잔액`} amount={finance.openingDate === "2000-01-01" ? null : flow.balance} tone="balance" action={<InfoPopover label="현금 잔액 내역"><dl>
        <MoneyRow label="전월말 현금 잔액" amount={flow.monthOpeningBalance} balance />
