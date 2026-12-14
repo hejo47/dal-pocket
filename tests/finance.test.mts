@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { calculateMoneyExpression } from "../src/lib/money-calculator.ts";
 import { createDemoData, getCalendarMonth, getPeriod, offsetDate, isPocketData } from "../src/lib/pocket.ts";
-import { allocatedBudget, cashFlow, dailySpendingAllowance, settlementSummary, unsettledExpenses, resizeSettlements, fixedDueDate, fixedTotal, foodBudgetSummary, emptyFinance, financeSummary, installmentDue, isFinance, monthSettings, planSummary, linkPlanExpenses, dailyBudgetStatus, payableSummary, resizeRepayments, changeSessionStart, installmentSummary, changeSessionRecordDate, settlementCarryover, linkFixedSaving, fixedSavingForMonth, completeFixedSaving, monthlyOutlook, fixedOutflowsForMonth, paymentOwnAmount, equalPaymentShares, validPaymentShares, settlementNetting, addSettlementPayable, recordNetSettlement, saveSettlementStatement, setPayableCompleted, removeSettlementPayable, completeNetSettlement, sessionSchedule, sessionForecast, expectedSessionTotal, sessionRecordDate, recordSession, homeFixedReminders } from "../src/lib/finance.ts";
+import { allocatedBudget, cashFlow, dailySpendingAllowance, settlementSummary, unsettledExpenses, resizeSettlements, fixedDueDate, fixedTotal, foodBudgetSummary, emptyFinance, financeSummary, installmentDue, isFinance, monthSettings, planSummary, linkPlanExpenses, dailyBudgetStatus, payableSummary, resizeRepayments, changeSessionStart, installmentSummary, changeSessionRecordDate, settlementCarryover, linkFixedSaving, fixedSavingForMonth, completeFixedSaving, monthlyOutlook, fixedOutflowsForMonth, paymentOwnAmount, equalPaymentShares, validPaymentShares, settlementNetting, addSettlementPayable, recordNetSettlement, saveSettlementStatement, setPayableCompleted, removeSettlementPayable, completeNetSettlement, sessionSchedule, sessionForecast, expectedSessionTotal, sessionRecordDate, recordSession, homeFixedReminders, cardBillSummary, cardUsagePeriod, cardPaymentDate } from "../src/lib/finance.ts";
 function markGroceries(value: ReturnType<typeof data>, ids: string[]) {
   for (const id of ids) {
     const expense = value.expenses.find((item) => item.id === id)!;
@@ -1174,4 +1174,49 @@ test("보낼 정산의 상쇄 완료와 취소는 송금을 만들지 않는다"
  const edited=saveSettlementStatement(done,entry);assert.deepEqual(edited.finance!.payments.statement.nonCashSettlements,done.finance!.payments.statement.nonCashSettlements);
  const canceled=setPayableCompleted(done,"statement",false,"2026-12-11");assert.equal(payableSummary(canceled.finance!.payments.statement).outstanding,30000);
  assert.ok(isPocketData(done));assert.ok(isPocketData(canceled));
+});
+
+test("개별 친구 송금은 데이트 받을 돈과 자동 상쇄하지 않고 선택한 방향만 완료한다", () => {
+ const value=statementData();value.finance!.nettingFrom="2026-12-10";
+ value.expenses.push({id:"friend",date:"2026-11-07",amount:50000,category:"여가",memo:"친구에게 송금"});
+ value.finance!.payments.friend={gross:50000,split:1,method:"card",paidBy:"other",settled:false,settledDate:"2026-11-07"};
+ const net=settlementNetting(value,"2026-12");assert.equal(net.matched,0);assert.equal(net.netReceivable,50000);assert.equal(net.netPayable,50000);
+ assert.throws(()=>completeNetSettlement(value,"2026-12","2026-12-14","cash"));
+ const received=completeNetSettlement(value,"2026-12","2026-12-14","cash","received");
+ assert.equal(cashFlow(received,"2026-12").receivedMonth,50000);assert.equal(cashFlow(received,"2026-12").repaidMonth,0);
+ assert.equal(received.finance!.payments.friend.settled,false);assert.equal(settlementCarryover(received,"2026-12").payable,50000);
+ const sent=completeNetSettlement(value,"2026-12","2026-12-14","cash","sent");
+ assert.equal(cashFlow(sent,"2026-12").receivedMonth,0);assert.equal(cashFlow(sent,"2026-12").repaidMonth,50000);assert.equal(settlementCarryover(sent,"2026-12").receivable,50000);
+});
+
+test("상대 정산표만 상쇄 대상이며 별개 친구 송금 금액은 그대로 남는다", () => {
+ const value=addSettlementPayable(statementData(),{id:"statement",date:"2026-12-10",amount:30000,memo:"상대 표"});
+ value.expenses.push({id:"friend",date:"2026-11-07",amount:27750,category:"여가",memo:"친구에게 송금"});
+ value.finance!.payments.friend={gross:27750,split:1,method:"cash",paidBy:"other",settled:false,settledDate:"2026-11-07"};
+ const net=settlementNetting(value,"2026-12");assert.equal(net.matched,30000);assert.equal(net.offsets.friend,undefined);assert.equal(net.netReceivable,20000);assert.equal(net.netPayable,27750);
+ const done=completeNetSettlement(value,"2026-12","2026-12-14","offset","received");
+ assert.equal(cashFlow(done,"2026-12").receivedMonth,0);assert.equal(done.finance!.payments.friend.settled,false);assert.equal(settlementCarryover(done,"2026-12").payable,27750);
+ assert.ok(isPocketData(done));
+});
+
+test("월 카드값은 일반 사용·카드 고정비·할부를 한 번씩 합산하고 미래 고정비와 정산도 중복하지 않는다", () => {
+ const value=data(),finance=value.finance!;finance.openingDate="2026-12-01";
+ value.expenses=[{id:"card",date:"2026-12-02",amount:20000,category:"기타",memo:"결제"}];
+ finance.payments.card={gross:40000,split:2,method:"card",settled:true,settledDate:"2026-12-03"};
+ finance.fixedExpenses=[{id:"card-fixed",date:"2026-12-25",amount:10000,memo:"카드 구독",method:"card"},{id:"cash-fixed",date:"2026-12-10",amount:50000,memo:"현금",method:"cash"}];
+ finance.installments=[{id:"installment",date:"2027-01-01",amount:30000,months:3,memo:"할부"}];
+ const first=cardBillSummary(value,"2027-01","2026-12-01"),after=cardBillSummary(value,"2027-01","2026-12-26");
+ assert.equal(first.spending,40000);assert.equal(first.fixed,10000);assert.equal(first.installments,10000);assert.equal(first.total,60000);
+ assert.equal(after.total,first.total);assert.equal(after.received,20000);
+ assert.equal(after.spending+after.fixed+after.installments,after.total);
+ const january=cashFlow(value,"2027-01","2026-12-14");assert.equal(after.total+january.fixedCashMonth+january.cashMonth+january.repaidMonth+january.debtRepaymentMonth,january.outflowMonth);
+});
+
+test("출금월의 카드 이용 기간은 마감일·출금 간격·짧은 달에 맞는다", () => {
+ const finance=emptyFinance();finance.closingDay=31;finance.billingOffset=1;
+ assert.deepEqual(cardUsagePeriod(finance,"2027-01"),{start:"2026-12-01",end:"2026-12-31"});
+ finance.closingDay=14;
+ const period=cardUsagePeriod(finance,"2027-01");assert.deepEqual(period,{start:"2026-11-15",end:"2026-12-14"});
+ assert.ok(cardPaymentDate(finance,period.start).startsWith("2027-01"));assert.ok(cardPaymentDate(finance,period.end).startsWith("2027-01"));
+ finance.closingDay=31;finance.billingOffset=0;assert.deepEqual(cardUsagePeriod(finance,"2027-02"),{start:"2027-02-01",end:"2027-02-28"});
 });

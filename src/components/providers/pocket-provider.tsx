@@ -67,8 +67,8 @@ function usePocketController(snapshot: ReturnType<typeof getSnapshot>) {
       } } : undefined }); return true;
     } catch { notify("삭제할 정산 내역을 확인해주세요."); return false; }
   }
-  function completeSettlement(month: string, method: SettlementMethod = "offset") {
-    try { const persisted = updatePocket((current) => completeNetSettlement(current, month, today, method)); notify("정산을 완료했습니다.", persisted); return true; }
+  function completeSettlement(month: string, method: SettlementMethod = "offset", direction?: "received" | "sent") {
+    try { const persisted = updatePocket((current) => completeNetSettlement(current, month, today, method, direction)); notify("정산을 완료했습니다.", persisted); return true; }
     catch { notify("정산 금액을 확인해주세요."); return false; }
   }
   function settleNetAmount(direction: "received" | "sent", amount: number, date: string) {

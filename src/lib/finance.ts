@@ -164,12 +164,14 @@ export function settlementNetting(data: PocketData, month: string, through = get
     }
   }
   const receivable = receivables.reduce((sum, item) => sum + item.amount, 0), payable = payables.reduce((sum, item) => sum + item.amount, 0);
-  const matched = finance.nettingFrom && finance.nettingFrom <= through ? Math.min(receivable, payable) : 0, offsets: Record<string, number> = {};
-  for (const list of [receivables, payables]) {
+  const statements = payables.filter(({ expense }) => finance.payments[expense.id].statement);
+  const statementTotal = statements.reduce((sum, item) => sum + item.amount, 0);
+  const matched = finance.nettingFrom && finance.nettingFrom <= through ? Math.min(receivable, statementTotal) : 0, offsets: Record<string, number> = {};
+  for (const list of [receivables, statements]) {
     let remaining = matched;
     for (const item of list) { const amount = Math.min(remaining, item.amount); offsets[item.expense.id] = amount; remaining -= amount; }
   }
-  return { receivables, payables, receivable, payable, matched, offsets, netReceivable: Math.max(0, receivable - payable), netPayable: Math.max(0, payable - receivable) };
+  return { receivables, payables, receivable, payable, matched, offsets, netReceivable: Math.max(0, receivable - matched), netPayable: Math.max(0, payable - matched) };
 }
 
 export function addSettlementPayable(data: PocketData, entry: MoneyEntry): PocketData {
@@ -223,14 +225,17 @@ export function saveSettlementStatement(data: PocketData, entry: MoneyEntry, com
   return completed === true ? setPayableCompleted(next, entry.id, true, entry.date, method) : next;
 }
 
-export function completeNetSettlement(data: PocketData, month: string, date: string, method: SettlementMethod = "offset"): PocketData {
+export function completeNetSettlement(data: PocketData, month: string, date: string, method: SettlementMethod = "offset", direction?: "received" | "sent"): PocketData {
   if (!isDateKey(date) || !["offset", "cash"].includes(method)) throw new Error("INVALID_SETTLEMENT_DATE");
   const finance = financeOf(data), net = settlementNetting(data, month, date);
-  let next = method === "cash" && net.netReceivable > 0 ? recordNetSettlement(data, "received", net.netReceivable, date) : method === "cash" && net.netPayable > 0 ? recordNetSettlement(data, "sent", net.netPayable, date) : { ...data, finance: { ...finance, nettingFrom: finance.nettingFrom && finance.nettingFrom < date ? finance.nettingFrom : date } };
+  if (!direction && net.netReceivable > 0 && net.netPayable > 0) throw new Error("SETTLEMENT_DIRECTION_REQUIRED");
+  const selected = direction ?? (net.netReceivable > 0 ? "received" : "sent");
+  const outstanding = selected === "received" ? net.netReceivable : net.netPayable;
+  let next = method === "cash" && outstanding > 0 ? recordNetSettlement(data, selected, outstanding, date) : { ...data, finance: { ...finance, nettingFrom: finance.nettingFrom && finance.nettingFrom < date ? finance.nettingFrom : date } };
   const nextFinance = financeOf(next), payments = { ...nextFinance.payments };
   if (method === "offset") {
-    let remaining = Math.max(net.netReceivable, net.netPayable);
-    for (const item of net.netReceivable > 0 ? net.receivables : net.payables) {
+    let remaining = outstanding;
+    for (const item of selected === "received" ? net.receivables : net.payables) {
       const amount = Math.min(remaining, item.amount - (net.offsets[item.expense.id] ?? 0));
       if (amount <= 0) continue;
       const payment = payments[item.expense.id];
@@ -238,7 +243,10 @@ export function completeNetSettlement(data: PocketData, month: string, date: str
       remaining -= amount;
     }
   }
-  for (const { expense } of net.payables) payments[expense.id] = { ...payments[expense.id], settled: true, settledDate: payments[expense.id].settled ? payments[expense.id].settledDate : date };
+  for (const { expense, amount } of net.payables) {
+    if (selected !== "sent" && amount > (net.offsets[expense.id] ?? 0)) continue;
+    payments[expense.id] = { ...payments[expense.id], settled: true, settledDate: payments[expense.id].settled ? payments[expense.id].settledDate : date };
+  }
   next = { ...next, finance: { ...nextFinance, payments } };
   return next;
 }
@@ -467,6 +475,17 @@ export function cardPaymentDate(finance: Finance, chargeDate: string) {
   const closingMonth = nextMonth(chargeDate.slice(0, 7), Number(chargeDate.slice(8)) > (finance.closingDay ?? 31) ? 1 : 0);
   const month = nextMonth(closingMonth, finance.billingOffset ?? 1);
   return month + "-" + String(Math.min(finance.billingDay, monthDays(month))).padStart(2, "0");
+}
+export function cardUsagePeriod(finance: Finance, paymentMonth: string) {
+  const month = nextMonth(paymentMonth, -(finance.billingOffset ?? 1));
+  const previousMonth = nextMonth(month, -1), day = finance.closingDay ?? 31;
+  const end = month + "-" + String(Math.min(day, monthDays(month))).padStart(2, "0");
+  const previousEnd = previousMonth + "-" + String(Math.min(day, monthDays(previousMonth))).padStart(2, "0");
+  return { start: offsetDate(previousEnd, 1), end };
+}
+export function cardBillSummary(data: PocketData, month: string, asOf = todayInSeoul()) {
+  const flow = cashFlow(data, month, asOf);
+  return { month, usage: cardUsagePeriod(financeOf(data), month), spending: flow.dueThisMonth - flow.fixedCardMonth, fixed: flow.fixedCardMonth, installments: flow.installmentMonth, total: flow.dueThisMonth + flow.installmentMonth, received: flow.cardSettlements };
 }
 export function sessionSchedule(item: FixedExpense, asOf = todayInSeoul()) {
   const attended = [...new Set((item.sessionDates ?? []).filter((date) => date <= asOf))].sort();

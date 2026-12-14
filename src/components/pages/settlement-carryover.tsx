@@ -26,7 +26,7 @@ export function SettlementCarryover({ month }: { month: string }) {
 export function SettlementSummaryForm({ month, today, data, onStatement, onComplete, onDelete, onEditExpense }: {
   month: string; today: string; data: PocketData;
   onStatement: (amount: number, date: string, memo: string, completed?: boolean, expenseId?: string, method?: SettlementMethod) => boolean;
-  onComplete: (month: string, method: SettlementMethod) => boolean;
+  onComplete: (month: string, method: SettlementMethod, direction?: "received" | "sent") => boolean;
   onDelete: (expenseId: string) => boolean;
   onEditExpense?: (expense: Expense) => void;
 }) {
@@ -35,6 +35,7 @@ export function SettlementSummaryForm({ month, today, data, onStatement, onCompl
   const [completed, setCompleted] = useState(false), [initialCompleted, setInitialCompleted] = useState(false);
   const [completeOpen, setCompleteOpen] = useState(false);
   const [method, setMethod] = useState<SettlementMethod>("offset");
+  const [direction, setDirection] = useState<"received" | "sent">("received");
   const [statementMethod, setStatementMethod] = useState<SettlementMethod>("offset");
   const finance = financeOf(data), net = settlementNetting(data, month);
   const end = getPeriod("monthly", data.weekStartsOn, month + "-01").end;
@@ -43,8 +44,8 @@ export function SettlementSummaryForm({ month, today, data, onStatement, onCompl
     const payment = finance.payments[expense.id];
     return payment?.paidBy === "other" && expense.date <= end && (expense.date < month + "-01" || payment.statement) && (expense.date.startsWith(month) || payableSummary(payment, expense.amount, end).outstanding > 0 || payment.repayments?.some((entry) => entry.date.startsWith(month)) || payment.settled && payment.settledDate.startsWith(month));
   }).sort((a, b) => b.date.localeCompare(a.date));
-  const receiving = net.netReceivable > 0, difference = receiving ? net.netReceivable : net.netPayable;
-  const finished = difference === 0 && records.every((expense) => finance.payments[expense.id].settled || payableSummary(finance.payments[expense.id], expense.amount).outstanding === 0);
+  const receiving = direction === "received", difference = receiving ? net.netReceivable : net.netPayable;
+  const finished = net.netReceivable === 0 && net.netPayable === 0;
   function edit(expense?: Expense) {
     if (expense && !finance.payments[expense.id]?.statement) { onEditExpense?.(expense); return; }
     setEditingId(expense?.id ?? null); setAmount(expense ? String(expense.amount) : ""); setDate(expense?.date ?? today); setError("");
@@ -53,12 +54,11 @@ export function SettlementSummaryForm({ month, today, data, onStatement, onCompl
   }
   return <>
     <SectionCard title="정산" collapsible>
-      <dl><MoneyRow label="받을 금액" amount={net.receivable} /><MoneyRow label="보낼 금액" amount={net.payable} /></dl>
-      <div className="flex items-center justify-between gap-3 border-t border-black-010 pt-3"><span className="text-sm font-semibold">{difference ? receiving ? "받을 차액" : "보낼 차액" : "차액"}</span><MoneyAmount amount={difference} className="text-xl font-semibold" /></div>
-      <div className="flex gap-2"><PillButton variant="outline" size="sm" className="flex-1" onClick={() => edit(statement)}><Plus size={16} />보낼 정산 {statement ? "수정" : "등록"}</PillButton><PillButton size="sm" className="flex-1" disabled={finished || month !== today.slice(0, 7)} onClick={() => { setMethod("offset"); setError(""); setCompleteOpen(true); }}>정산 완료</PillButton></div>
+      <dl><MoneyRow label="받을 정산" amount={net.netReceivable} /><MoneyRow label="보낼 정산" amount={net.netPayable} /></dl>
+      <div className="flex gap-2"><PillButton variant="outline" size="sm" className="flex-1" onClick={() => edit(statement)}><Plus size={16} />보낼 정산 {statement ? "수정" : "등록"}</PillButton><PillButton size="sm" className="flex-1" disabled={finished || month !== today.slice(0, 7)} onClick={() => { setDirection(net.netReceivable > 0 ? "received" : "sent"); setMethod("cash"); setError(""); setCompleteOpen(true); }}>정산 완료</PillButton></div>
       {records.length > 0 && <div className="flex flex-col border-t border-black-010">{records.map((expense) => {
         const payment = finance.payments[expense.id], paid = payableSummary(payment, expense.amount, end);
-        const done = paid.outstanding === 0 || payment.settled && payment.settledDate <= end && paid.outstanding <= (net.offsets[expense.id] ?? 0);
+        const done = paid.outstanding <= (net.offsets[expense.id] ?? 0);
         return <div key={expense.id} className="flex min-w-0 items-center justify-between gap-2 border-b border-black-010 py-3 last:border-0">
           <div className="flex min-w-0 flex-col gap-1"><span className="text-xs text-black-030">{shortDate(expense.date)} · {done ? "정산 완료" : "미정산"}</span><span className="break-words text-sm font-semibold">{expense.memo || "보낼 정산"}</span><MoneyAmount amount={expense.amount} className="text-base font-semibold" />{paid.sentAmount > 0 && <span className="text-xs text-black-030">송금 {formatMoney(paid.sentAmount)}원</span>}</div>
           <div className="flex shrink-0"><IconButton label="보낼 정산 수정" onClick={() => edit(expense)}><SquarePen /></IconButton><RecordRemoveButton label="보낼 정산 삭제" onClick={() => onDelete(expense.id)} /></div>
@@ -86,9 +86,11 @@ export function SettlementSummaryForm({ month, today, data, onStatement, onCompl
     </DialogContent></Dialog>
     <Dialog open={completeOpen} onOpenChange={setCompleteOpen}><DialogContent aria-describedby={undefined}>
       <DialogHeader><DialogTitle>정산 완료</DialogTitle></DialogHeader>
-      <div className="flex flex-col gap-4"><MoneyRow label={receiving ? "받을 차액" : "보낼 차액"} amount={difference} />
+      <div className="flex flex-col gap-4">
+        {net.netReceivable > 0 && net.netPayable > 0 && <ChoiceButtons label="정산 대상" value={direction} options={[{ value: "received", label: "받을 정산" }, { value: "sent", label: "보낼 정산" }]} onChange={setDirection} />}
+        <MoneyRow label={receiving ? "받을 정산" : "보낼 정산"} amount={difference} />
         <ChoiceButtons label="정산 처리 방식" value={method} options={[{ value: "offset", label: "상쇄" }, { value: "cash", label: receiving ? "입금" : "송금" }]} onChange={setMethod} />
-        <FieldError>{error}</FieldError><PillButton onClick={() => { if (onComplete(month, method)) setCompleteOpen(false); else setError("정산 내역을 확인해주세요."); }}>{method === "offset" ? "상쇄 완료" : receiving ? "입금 완료" : "송금 완료"}</PillButton>
+        <FieldError>{error}</FieldError><PillButton onClick={() => { if (onComplete(month, method, direction)) setCompleteOpen(false); else setError("정산 내역을 확인해주세요."); }}>{method === "offset" ? "상쇄 완료" : receiving ? "입금 완료" : "송금 완료"}</PillButton>
       </div>
     </DialogContent></Dialog>
   </>;
