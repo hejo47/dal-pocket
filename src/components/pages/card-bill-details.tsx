@@ -13,6 +13,6 @@ export function cardUsageLabel({ usage }: CardBill) {
 export function CardBillDetails({ bill }: { bill: CardBill }) {
   return <InfoPopover label={`${Number(bill.month.slice(5))}월 카드값 내역`}>
     <p className="font-semibold">{cardUsageLabel(bill)}</p>
-    <dl><MoneyRow label="일반 카드 사용" amount={bill.spending} /><MoneyRow label="카드 고정비" amount={bill.fixed} /><MoneyRow label="할부" amount={bill.installments} /></dl>
+    <dl><MoneyRow label="일반 카드 사용" amount={bill.spending} /><MoneyRow label="카드 고정비" amount={bill.fixed} /><MoneyRow label="할부" amount={bill.installments} />{bill.prepaid > 0 && <MoneyRow label="선결제" amount={-bill.prepaid} />}</dl>
   </InfoPopover>;
 }

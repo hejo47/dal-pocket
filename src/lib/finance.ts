@@ -19,6 +19,7 @@ export type Finance = {
   savings?: SavingsEntry[];
   debtRepayments?: MoneyEntry[];
   nettingFrom?: string;
+  settlementCardPrepaymentFrom?: string;
   noSpendDates?: string[];
 };
 export const emptyFinance = (): Finance => ({ months: {}, openingBalance: 0, openingDate: "2000-01-01", billingDay: 15, incomes: [], plans: [], installments: [], payments: {} });
@@ -31,6 +32,7 @@ export function isFinance(value: unknown): value is Finance {
     && !!data.months && typeof data.months === "object" && Object.entries(data.months).every(([month, setting]) => /^\d{4}-\d{2}$/.test(month) && isDateKey(`${month}-01`) && setting && amount(setting.budget) && amount(setting.groceries))
     && Array.isArray(data.incomes) && data.incomes.length <= 10000 && data.incomes.every(entry)
     && (data.nettingFrom === undefined || isDateKey(data.nettingFrom))
+    && (data.settlementCardPrepaymentFrom === undefined || isDateKey(data.settlementCardPrepaymentFrom))
     && (data.debtRepayments === undefined || Array.isArray(data.debtRepayments) && data.debtRepayments.length <= 10000 && data.debtRepayments.every((item) => entry(item) && item.amount > 0) && new Set(data.debtRepayments.map((item) => item.id)).size === data.debtRepayments.length)
     && Array.isArray(data.plans) && data.plans.length <= 10000 && data.plans.every((plan) => entry(plan) && (plan.expenseIds === undefined || Array.isArray(plan.expenseIds) && plan.expenseIds.length <= 10000 && plan.expenseIds.every((id) => typeof id === "string" && id.length > 0 && id.length <= 100) && new Set(plan.expenseIds).size === plan.expenseIds.length))
     && new Set(data.plans.flatMap((plan) => plan.expenseIds ?? [])).size === data.plans.reduce((sum, plan) => sum + (plan.expenseIds?.length ?? 0), 0)
@@ -485,7 +487,37 @@ export function cardUsagePeriod(finance: Finance, paymentMonth: string) {
 }
 export function cardBillSummary(data: PocketData, month: string, asOf = todayInSeoul()) {
   const flow = cashFlow(data, month, asOf);
-  return { month, usage: cardUsagePeriod(financeOf(data), month), spending: flow.dueThisMonth - flow.fixedCardMonth, fixed: flow.fixedCardMonth, installments: flow.installmentMonth, total: flow.dueThisMonth + flow.installmentMonth, received: flow.cardSettlements };
+  return { month, usage: cardUsagePeriod(financeOf(data), month), spending: flow.dueThisMonth - flow.fixedCardMonth, fixed: flow.fixedCardMonth, installments: flow.installmentMonth, prepaid: flow.cardPrepaidMonth, total: flow.dueThisMonth + flow.installmentMonth - flow.cardPrepaidMonth, received: flow.cardSettlements };
+}
+export function settlementCardPrepayments(data: PocketData, through = todayInSeoul()) {
+  const finance = financeOf(data), from = finance.settlementCardPrepaymentFrom;
+  if (!from) return [];
+  return data.expenses.flatMap((expense) => {
+    const payment = finance.payments[expense.id];
+    if (payment?.method !== "card" || payment.paidBy === "other") return [];
+    const originalDue = cardPaymentDate(finance, expense.date);
+    return settlementAmounts(payment, expense.amount).filter((entry) => entry.date >= from && entry.date <= through).map((entry) => {
+      const receiptMonth = entry.date.slice(0, 7);
+      const dueDay = receiptMonth + "-" + String(Math.min(finance.billingDay, monthDays(receiptMonth))).padStart(2, "0");
+      const nextDueMonth = nextMonth(receiptMonth, entry.date <= dueDay ? 0 : 1);
+      return { expenseId: expense.id, date: entry.date, amount: entry.amount, month: originalDue >= entry.date ? originalDue.slice(0, 7) : nextDueMonth };
+    });
+  }).sort((a, b) => a.date.localeCompare(b.date));
+}
+function cardPrepaymentCredits(data: PocketData, month: string, asOf: string) {
+  const end = getPeriod("monthly", 1, month + "-01").end;
+  const records = settlementCardPrepayments(data, asOf < end ? asOf : end);
+  const credits: { month: string; amount: number }[] = [];
+  let current = records.map((entry) => entry.month).sort()[0], balance = 0;
+  while (current && current <= month) {
+    balance += records.filter((entry) => entry.month === current).reduce((sum, entry) => sum + entry.amount, 0);
+    const outlook = monthlyOutlook(data, current, asOf);
+    const amount = Math.min(balance, outlook.card + outlook.fixedCard + outlook.installments);
+    if (amount > 0) credits.push({ month: current, amount });
+    balance -= amount;
+    current = nextMonth(current);
+  }
+  return { records, credits };
 }
 export function sessionSchedule(item: FixedExpense, asOf = todayInSeoul()) {
   const attended = [...new Set((item.sessionDates ?? []).filter((date) => date <= asOf))].sort();
@@ -655,6 +687,13 @@ export function cashFlow(data: PocketData, month: string, asOf = todayInSeoul())
   }
   const income = finance.incomes.filter((entry) => inRange(entry.date)).reduce((sum, entry) => sum + entry.amount, 0);
   const installmentMonth = finance.installments.reduce((sum, item) => sum + installmentDue(item, month), 0);
+  const prepaymentPeriod = backwards ? rangeEnd.slice(0, 7) : month;
+  const prepaymentThrough = backwards && rangeEnd < asOf ? rangeEnd : asOf;
+  const prepayments = cardPrepaymentCredits(data, prepaymentPeriod, prepaymentThrough);
+  const cardPrepaymentMonth = prepayments.records.filter((entry) => entry.date.startsWith(month)).reduce((sum, entry) => sum + entry.amount, 0);
+  const cardPrepaymentOut = prepayments.records.filter((entry) => inRange(entry.date)).reduce((sum, entry) => sum + entry.amount, 0);
+  const cardPrepaidMonth = prepayments.credits.find((entry) => entry.month === month)?.amount ?? 0;
+  const prepaidApplied = prepayments.credits.filter((entry) => inRange(entry.month + "-" + String(Math.min(finance.billingDay, monthDays(entry.month))).padStart(2, "0"))).reduce((sum, entry) => sum + entry.amount, 0);
   const planned = finance.plans.filter((entry) => entry.date.slice(0, 7) === month && !planSummary(data, entry, end).completed).reduce((sum, entry) => sum + entry.amount, 0);
   const monthSpent = sumExpenses(data.expenses.filter((expense) => expense.date.slice(0,7) === month));
   const expectedSessionsMonth = expectedSessionTotal(data, month + "-01", end, asOf);
@@ -665,7 +704,7 @@ export function cashFlow(data: PocketData, month: string, asOf = todayInSeoul())
   const fixedCardMonth = fixedMonthEntries.filter((item) => item.method === "card").reduce((sum, item) => sum + item.amount, 0);
   const debtRepaymentMonth = (finance.debtRepayments ?? []).filter((entry) => entry.date.slice(0, 7) === month).reduce((sum, entry) => sum + entry.amount, 0);
   const debtRepaymentOut = (finance.debtRepayments ?? []).filter((entry) => inRange(entry.date)).reduce((sum, entry) => sum + entry.amount, 0);
-  const outflowMonth = cashMonth + dueThisMonth + fixedCashMonth + installmentMonth + repaidMonth + debtRepaymentMonth;
+  const outflowMonth = cashMonth + dueThisMonth + fixedCashMonth + installmentMonth + repaidMonth + debtRepaymentMonth + cardPrepaymentMonth - cardPrepaidMonth;
   const fixedCashOut = fixedTotal(data, rangeStart, rangeEnd, false, "cash") + expectedSessionsCashOut;
   const fixedOut = fixedCashOut + fixedCardOut;
   const livingRemaining = monthSettings(data, month).budget - monthSpent - planned - fixedTotal(data, month + "-01", end, true);
@@ -678,13 +717,14 @@ export function cashFlow(data: PocketData, month: string, asOf = todayInSeoul())
   const scheduledSavingsOut = recurringSavings.reduce((sum, item) => sum + pendingSavingDates(item, rangeStart, rangeEnd).length * item.amount, 0);
   const plannedSavingsMonth = recurringSavings.reduce((sum, item) => sum + pendingSavingDates(item, month + "-01", end).length * item.amount, 0);
   const savingsTransfer = savings.filter((item) => inRange(item.date)).reduce((sum,item) => sum + (item.direction === "deposit" ? item.amount : -item.amount), 0) + scheduledSavingsOut;
-  const netMovement = income + received - cashOut - cardOut - installments - fixedCashOut - savingsTransfer - repaymentOut - debtRepaymentOut;
+  const netMovement = income + received - cashOut - cardOut - installments - fixedCashOut - savingsTransfer - repaymentOut - debtRepaymentOut - cardPrepaymentOut + prepaidApplied;
   const balance = finance.openingBalance + (backwards ? -netMovement : netMovement);
   const incomeMonth = finance.incomes.filter((entry) => entry.date.slice(0, 7) === month).reduce((sum, entry) => sum + entry.amount, 0);
   const savingsMonthTransfer = savedMonth - withdrawnMonth + plannedSavingsMonth;
   const monthOpeningBalance = balance - incomeMonth - receivedMonth + outflowMonth + savingsMonthTransfer;
   const balanceAfterReceivables = balance + receivable;
   const shortfallAfterReceivables = Math.max(0, -balanceAfterReceivables);
-  const availableBalance = balance - futureCard - installmentOutstanding - planned - payable;
-  return { debtRepaymentMonth, debtRepaymentOut, monthOpeningBalance, incomeMonth, receivedMonth, savingsMonthTransfer, outflowMonth, cashMonth, fixedCardMonth, fixedMonthEntries, expectedSessionsMonth, expectedSessionsCashOut, savedMonth, withdrawnMonth, savingsBalance, savingsTransfer, scheduledSavingsOut, plannedSavingsMonth, fixedCashMonth, fixedCashOut, fixedCardOut, fixedMonth, fixedOut, monthSpent, availableBalance, installmentOutstanding, futureCard, balance, balanceAfterReceivables, shortfallAfterReceivables, income, cashOut, cardOut, received, receivable, payable, repaymentOut, repaidMonth, installmentMonth, cardBill, cardSettlements, dueThisMonth, planned, recommendedLimit: Math.max(0, Math.min(livingRemaining, availableBalance)) };
+  const heldAsOfMonth = prepayments.records.filter((entry) => entry.date <= end).reduce((sum, entry) => sum + entry.amount, 0) - prepayments.credits.filter((entry) => entry.month <= month).reduce((sum, entry) => sum + entry.amount, 0);
+  const availableBalance = balance - Math.max(0, futureCard + installmentOutstanding - heldAsOfMonth) - planned - payable;
+  return { cardPrepaymentMonth, cardPrepaymentOut, cardPrepaidMonth, prepaidApplied, debtRepaymentMonth, debtRepaymentOut, monthOpeningBalance, incomeMonth, receivedMonth, savingsMonthTransfer, outflowMonth, cashMonth, fixedCardMonth, fixedMonthEntries, expectedSessionsMonth, expectedSessionsCashOut, savedMonth, withdrawnMonth, savingsBalance, savingsTransfer, scheduledSavingsOut, plannedSavingsMonth, fixedCashMonth, fixedCashOut, fixedCardOut, fixedMonth, fixedOut, monthSpent, availableBalance, installmentOutstanding, futureCard, balance, balanceAfterReceivables, shortfallAfterReceivables, income, cashOut, cardOut, received, receivable, payable, repaymentOut, repaidMonth, installmentMonth, cardBill, cardSettlements, dueThisMonth, planned, recommendedLimit: Math.max(0, Math.min(livingRemaining, availableBalance)) };
 }

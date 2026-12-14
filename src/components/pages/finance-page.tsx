@@ -6,6 +6,7 @@ import { SectionCard } from "@/components/ui/section-card";
 import { Settings2 } from "lucide-react";
 import { IconButton } from "@/components/ui/icon-button";
 import { PeriodPicker } from "@/components/ui/period-picker";
+import { Switch } from "@/components/ui/switch";
 
 import { SpendingBreakdown } from "@/components/pages/analysis-page";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -37,6 +38,8 @@ function FinanceView({ initialMonth }: { initialMonth: string }) {
  const [billingDay,setBillingDay] = useState(String(finance.billingDay)); const [closingDay,setClosingDay] = useState(String(finance.closingDay ?? 31)); const [billingOffset,setBillingOffset] = useState(String(finance.billingOffset ?? 1));
  const [registration, setRegistration] = useState<FinanceRecordKind | null>(null);
  const [settingsOpen, setSettingsOpen] = useState(false);
+ const [settlementPrepay, setSettlementPrepay] = useState(Boolean(finance.settlementCardPrepaymentFrom));
+ const [prepayFrom, setPrepayFrom] = useState(finance.settlementCardPrepaymentFrom ?? pocket.today.slice(0, 7) + "-01");
  const flow = cashFlow(pocket.data,month,pocket.today);
  const outlook = monthlyOutlook(pocket.data, month, pocket.today);
  const followingMonth = nextMonth(month);
@@ -65,6 +68,7 @@ function FinanceView({ initialMonth }: { initialMonth: string }) {
      <MoneyRow label="현금 결제" amount={flow.cashMonth} />
      <MoneyRow label="보낸 정산" amount={flow.repaidMonth} />
      <MoneyRow label="상환" amount={flow.debtRepaymentMonth} />
+     {flow.cardPrepaymentMonth > 0 && <MoneyRow label="카드 선결제" amount={flow.cardPrepaymentMonth} />}
    </dl>
  </FinanceSummaryCard>
  <FinanceSummaryCard title={`${Number(followingMonth.slice(5))}월 카드 결제 예상`} amount={followingBill.total} tone="forecast" action={<CardBillDetails bill={followingBill} />}>
@@ -90,9 +94,9 @@ function FinanceView({ initialMonth }: { initialMonth: string }) {
  <DebtRepayments month={month} key={`debt-${month}`} />
  <Dialog open={settingsOpen} onOpenChange={setSettingsOpen}>
  <DialogContent><DialogHeader><DialogTitle>현금·카드 설정</DialogTitle><DialogDescription>현금 잔액의 시작일과 카드 출금 기준을 설정해요.</DialogDescription></DialogHeader>
- <form className="pocket-dialog-scroll flex flex-col gap-3" onSubmit={(event)=>{event.preventDefault();save({...finance,openingBalance:Number(balance),openingDate,billingDay:Number(billingDay),closingDay:Number(closingDay),billingOffset:Number(billingOffset)});setSettingsOpen(false);}}>
+ <form className="pocket-dialog-scroll flex flex-col gap-3" onSubmit={(event)=>{event.preventDefault();save({...finance,openingBalance:Number(balance),openingDate,billingDay:Number(billingDay),closingDay:Number(closingDay),billingOffset:Number(billingOffset),settlementCardPrepaymentFrom:settlementPrepay ? prepayFrom : undefined});setSettingsOpen(false);}}>
  <FieldLabel htmlFor="opening-date">현금 계산 시작일</FieldLabel><DateField id="opening-date" required value={openingDate} onValueChange={(value) => setOpeningDate(value)} /><FieldLabel htmlFor="opening-balance">시작일의 현금 잔액</FieldLabel><TextField id="opening-balance" type="number" min={-1000000000} max={1000000000} required value={balance} onChange={(event)=>setBalance(event.target.value)} />
- <FieldLabel htmlFor="closing-day">카드 이용 마감일 (말일은 31)</FieldLabel><TextField id="closing-day" type="number" required min={1} max={31} value={closingDay} onChange={(event)=>setClosingDay(event.target.value)} /><FieldLabel htmlFor="billing-offset">마감 월로부터 출금 월</FieldLabel><SelectField id="billing-offset" value={billingOffset} options={[{value:"0",label:"마감한 당월"},{value:"1",label:"다음 달"},{value:"2",label:"다다음 달"}]} onChange={(event)=>setBillingOffset(event.target.value)} /><FieldLabel htmlFor="billing-day">카드 결제일</FieldLabel><TextField id="billing-day" type="number" required min={1} max={31} value={billingDay} onChange={(event)=>setBillingDay(event.target.value)} /><FieldHint>예: 마감일 31 · 다음 달 · 결제일 15 → 전월 1일~말일 사용분이 이번 달 15일에 출금됩니다. 이 화면의 잔액은 월말까지 등록된 예정 수입·출금을 포함한 예상치입니다.</FieldHint><PillButton type="submit">기준 저장</PillButton></form></DialogContent></Dialog>
+ <FieldLabel htmlFor="closing-day">카드 이용 마감일 (말일은 31)</FieldLabel><TextField id="closing-day" type="number" required min={1} max={31} value={closingDay} onChange={(event)=>setClosingDay(event.target.value)} /><FieldLabel htmlFor="billing-offset">마감 월로부터 출금 월</FieldLabel><SelectField id="billing-offset" value={billingOffset} options={[{value:"0",label:"마감한 당월"},{value:"1",label:"다음 달"},{value:"2",label:"다다음 달"}]} onChange={(event)=>setBillingOffset(event.target.value)} /><FieldLabel htmlFor="billing-day">카드 결제일</FieldLabel><TextField id="billing-day" type="number" required min={1} max={31} value={billingDay} onChange={(event)=>setBillingDay(event.target.value)} /><FieldHint>예: 마감일 31 · 다음 달 · 결제일 15 → 전월 1일~말일 사용분이 이번 달 15일에 출금됩니다. 이 화면의 잔액은 월말까지 등록된 예정 수입·출금을 포함한 예상치입니다.</FieldHint><div className="flex items-center justify-between gap-3 border-t border-black-010 pt-3"><FieldLabel htmlFor="settlement-card-prepay">받은 정산금 바로 카드 납부</FieldLabel><Switch id="settlement-card-prepay" checked={settlementPrepay} onCheckedChange={setSettlementPrepay} /></div>{settlementPrepay && <><FieldLabel htmlFor="settlement-card-prepay-from" required>적용 시작일</FieldLabel><DateField id="settlement-card-prepay-from" required max={pocket.today} value={prepayFrom} onValueChange={setPrepayFrom} /></>}<PillButton type="submit">기준 저장</PillButton></form></DialogContent></Dialog>
  <Dialog open={registration === "income"} onOpenChange={(open) => { if (!open) closeRegistration(); }}>
    <DialogContent>
      <DialogHeader><DialogTitle>수입 등록</DialogTitle><DialogDescription>날짜와 금액을 입력해주세요.</DialogDescription></DialogHeader>

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { calculateMoneyExpression } from "../src/lib/money-calculator.ts";
 import { createDemoData, getCalendarMonth, getPeriod, offsetDate, isPocketData } from "../src/lib/pocket.ts";
-import { allocatedBudget, cashFlow, dailySpendingAllowance, settlementSummary, unsettledExpenses, resizeSettlements, fixedDueDate, fixedTotal, foodBudgetSummary, emptyFinance, financeSummary, installmentDue, isFinance, monthSettings, planSummary, linkPlanExpenses, dailyBudgetStatus, payableSummary, resizeRepayments, changeSessionStart, installmentSummary, changeSessionRecordDate, settlementCarryover, linkFixedSaving, fixedSavingForMonth, completeFixedSaving, monthlyOutlook, fixedOutflowsForMonth, paymentOwnAmount, equalPaymentShares, validPaymentShares, settlementNetting, addSettlementPayable, recordNetSettlement, saveSettlementStatement, setPayableCompleted, removeSettlementPayable, completeNetSettlement, sessionSchedule, sessionForecast, expectedSessionTotal, sessionRecordDate, recordSession, homeFixedReminders, cardBillSummary, cardUsagePeriod, cardPaymentDate } from "../src/lib/finance.ts";
+import { allocatedBudget, cashFlow, dailySpendingAllowance, settlementSummary, unsettledExpenses, resizeSettlements, fixedDueDate, fixedTotal, foodBudgetSummary, emptyFinance, financeSummary, installmentDue, isFinance, monthSettings, planSummary, linkPlanExpenses, dailyBudgetStatus, payableSummary, resizeRepayments, changeSessionStart, installmentSummary, changeSessionRecordDate, settlementCarryover, linkFixedSaving, fixedSavingForMonth, completeFixedSaving, monthlyOutlook, fixedOutflowsForMonth, paymentOwnAmount, equalPaymentShares, validPaymentShares, settlementNetting, addSettlementPayable, recordNetSettlement, saveSettlementStatement, setPayableCompleted, removeSettlementPayable, completeNetSettlement, sessionSchedule, sessionForecast, expectedSessionTotal, sessionRecordDate, recordSession, homeFixedReminders, cardBillSummary, cardUsagePeriod, cardPaymentDate, settlementCardPrepayments } from "../src/lib/finance.ts";
 function markGroceries(value: ReturnType<typeof data>, ids: string[]) {
   for (const id of ids) {
     const expense = value.expenses.find((item) => item.id === id)!;
@@ -1219,4 +1219,78 @@ test("출금월의 카드 이용 기간은 마감일·출금 간격·짧은 달�
  const period=cardUsagePeriod(finance,"2027-01");assert.deepEqual(period,{start:"2026-11-15",end:"2026-12-14"});
  assert.ok(cardPaymentDate(finance,period.start).startsWith("2027-01"));assert.ok(cardPaymentDate(finance,period.end).startsWith("2027-01"));
  finance.closingDay=31;finance.billingOffset=0;assert.deepEqual(cardUsagePeriod(finance,"2027-02"),{start:"2027-02-01",end:"2027-02-28"});
+});
+
+function prepaidData() {
+ const value=data(),finance=value.finance!;finance.openingDate="2026-12-01";finance.openingBalance=100000;
+ value.expenses=[{id:"card",date:"2026-12-01",amount:20000,category:"여가",memo:"결제"}];
+ finance.payments.card={gross:40000,split:2,method:"card",settled:true,settledDate:"2026-12-02"};
+ return value;
+}
+
+test("받은 정산금 즉시 카드 납부는 받은 달 현금을 늘리지 않고 다음 청구액에서 한 번만 뺀다", () => {
+ const value=prepaidData(),without=cashFlow(value,"2027-01","2026-12-14");
+ value.finance!.settlementCardPrepaymentFrom="2026-12-01";
+ const december=cashFlow(value,"2026-12","2026-12-14"),january=cashFlow(value,"2027-01","2026-12-14");
+ assert.equal(december.receivedMonth,20000);assert.equal(december.cardPrepaymentMonth,20000);assert.equal(december.balance,100000);
+ assert.equal(december.outflowMonth,20000);assert.equal(january.cardPrepaidMonth,20000);assert.equal(january.cardPrepaymentMonth,0);
+ assert.equal(january.outflowMonth,20000);assert.equal(cardBillSummary(value,"2027-01","2026-12-14").total,20000);
+ assert.equal(january.balance,80000);assert.equal(january.balance,without.balance);
+ assert.equal(january.monthOpeningBalance,december.balance);
+ assert.equal(settlementCardPrepayments(value,"2026-12-14").length,1);assert.ok(isPocketData(value));
+});
+
+test("같은 달 받은 정산·선결제·남은 카드 출금을 합해도 실제 현금은 중복 차감하지 않는다", () => {
+ const value=prepaidData(),finance=value.finance!;finance.settlementCardPrepaymentFrom="2026-12-01";
+ value.expenses[0].date="2026-11-10";
+ finance.payments.card.settledDate="2026-12-02";
+ const flow=cashFlow(value,"2026-12","2026-12-14"),bill=cardBillSummary(value,"2026-12","2026-12-14");
+ assert.equal(flow.cardPrepaymentMonth,20000);assert.equal(bill.total,20000);assert.equal(flow.outflowMonth,40000);assert.equal(flow.balance,80000);
+ assert.equal(flow.monthOpeningBalance+flow.incomeMonth+flow.receivedMonth-flow.outflowMonth-flow.savingsMonthTransfer,flow.balance);
+});
+
+test("상쇄·현금 지출의 정산·적용일 이전 수령은 카드 선결제로 만들지 않는다", () => {
+ const value=prepaidData(),finance=value.finance!;finance.settlementCardPrepaymentFrom="2026-12-03";
+ assert.equal(settlementCardPrepayments(value,"2026-12-14").length,0);
+ finance.settlementCardPrepaymentFrom="2026-12-01";finance.payments.card.method="cash";
+ assert.equal(settlementCardPrepayments(value,"2026-12-14").length,0);
+ finance.payments.card.method="card";finance.payments.card.settled=false;finance.payments.card.settlements=[];finance.payments.card.nonCashSettlements=[{amount:20000,date:"2026-12-02"}];
+ assert.equal(settlementCardPrepayments(value,"2026-12-14").length,0);assert.equal(cashFlow(value,"2026-12","2026-12-14").cardPrepaymentMonth,0);
+});
+
+test("정산금 선결제는 과거 현금을 소급하지 않고 남은 미수금이나 이후 정산을 먼저 빼지 않는다", () => {
+ const value=prepaidData(),finance=value.finance!;finance.settlementCardPrepaymentFrom="2026-12-01";
+ finance.payments.card={gross:60000,split:3,method:"card",settled:false,settledDate:"2026-12-02",settlements:[{count:1,date:"2026-12-02"},{count:1,date:"2026-12-20"}]};
+ assert.equal(cardBillSummary(value,"2027-01","2026-12-14").prepaid,20000);assert.equal(cardBillSummary(value,"2027-01","2026-12-21").prepaid,40000);
+ assert.equal(cashFlow(value,"2026-11","2026-12-21").cardPrepaymentMonth,0);
+ assert.equal(cashFlow(value,"2026-12","2026-12-14").cardPrepaymentMonth,20000);
+});
+
+test("이미 출금된 카드 사용분의 늦은 정산은 다음 청구에 적용하고 과거 카드값을 바꾸지 않는다", () => {
+ const value=prepaidData(),finance=value.finance!;finance.openingDate="2026-11-01";finance.settlementCardPrepaymentFrom="2026-12-01";
+ value.expenses[0].date="2026-10-01";finance.payments.card.settledDate="2026-12-20";
+ value.expenses.push({id:"next",date:"2026-12-01",amount:30000,category:"기타",memo:"다음 청구"});finance.payments.next={gross:30000,split:1,method:"card",settled:false,settledDate:"2026-12-01"};
+ const records=settlementCardPrepayments(value,"2026-12-21");assert.equal(records[0].month,"2027-01");
+ assert.equal(cardBillSummary(value,"2026-11","2026-12-21").total,40000);assert.equal(cardBillSummary(value,"2027-01","2026-12-21").total,10000);
+});
+
+test("선결제한 잔액은 청구액을 음수로 만들지 않고 이후 청구까지 이월한다", () => {
+ const value=prepaidData(),finance=value.finance!;finance.openingDate="2026-11-01";finance.settlementCardPrepaymentFrom="2026-12-01";
+ value.expenses[0].date="2026-10-01";finance.payments.card.settledDate="2026-12-20";
+ value.expenses.push({id:"next",date:"2027-01-01",amount:30000,category:"기타",memo:"2월 청구"});finance.payments.next={gross:30000,split:1,method:"card",settled:false,settledDate:"2026-12-01"};
+ assert.equal(cardBillSummary(value,"2027-01","2027-01-02").total,0);assert.equal(cardBillSummary(value,"2027-02","2027-01-02").total,10000);
+ const a=cashFlow(value,"2027-02","2027-01-02"),b=cashFlow({...value,finance:{...finance,settlementCardPrepaymentFrom:undefined}},"2027-02","2027-01-02");assert.equal(a.balance,b.balance);
+});
+
+test("현금으로 받은 카드 환급은 수입으로 유지하고 정산금 선결제에 섞지 않는다", () => {
+ const value=prepaidData();value.finance!.settlementCardPrepaymentFrom="2026-12-01";
+ value.finance!.incomes=[{id:"refund",date:"2026-12-10",amount:28600,memo:"현금 환급"}];
+ const flow=cashFlow(value,"2026-12","2026-12-14");assert.equal(flow.incomeMonth,28600);assert.equal(flow.cardPrepaymentMonth,20000);assert.equal(flow.balance,128600);
+ assert.equal(cardBillSummary(value,"2027-01","2026-12-14").total,20000);
+});
+
+test("미래 시작 잔액에서 과거를 역산할 때 정산 수입과 선결제 출금을 함께 되돌린다", () => {
+ const value=prepaidData();value.finance!.openingDate="2027-01-01";value.finance!.openingBalance=100000;value.finance!.settlementCardPrepaymentFrom="2026-12-01";
+ const november=cashFlow(value,"2026-11","2026-12-14"),december=cashFlow(value,"2026-12","2026-12-14");
+ assert.equal(november.balance,100000);assert.equal(december.balance,100000);assert.equal(december.cardPrepaymentMonth,20000);
 });
