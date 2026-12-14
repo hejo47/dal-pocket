@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Pencil, Plus } from "lucide-react";
+import { ListFilter, Pencil, Plus } from "lucide-react";
 import { usePocket } from "@/components/providers/pocket-provider";
 import { SectionCard } from "@/components/ui/section-card";
 import { IconButton } from "@/components/ui/icon-button";
@@ -56,7 +56,7 @@ export function InstallmentsSection({ month }: { month: string }) {
       </div>;
     })}
     {!visible.length && <FieldHint>{showAll ? "등록된 할부가 없습니다." : "이달 납부할 할부가 없습니다."}</FieldHint>}
-    {finance.installments.length > 0 && <PillButton variant="ghost" size="sm" className="self-start" aria-pressed={showAll} onClick={() => setShowAll(!showAll)}>{showAll ? "이달 할부만 보기" : "시작 전·종료된 할부도 보기"}</PillButton>}
+    {finance.installments.length > 0 && <PillButton variant="outline" size="sm" className="self-start" aria-pressed={showAll} onClick={() => setShowAll(!showAll)}><ListFilter size={16} />{showAll ? "이달 할부만 보기" : "시작 전·종료된 할부도 보기"}</PillButton>}
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent><DialogHeader><DialogTitle>{editingId ? "할부 수정" : "할부 등록"}</DialogTitle><DialogDescription>첫 납부 월과 원금·개월 수로 회차별 금액을 계산합니다.</DialogDescription></DialogHeader>
         <form className="pocket-dialog-scroll flex flex-col gap-3" onSubmit={(event) => {

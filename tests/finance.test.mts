@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { calculateMoneyExpression } from "../src/lib/money-calculator.ts";
 import { createDemoData, getCalendarMonth, getPeriod, offsetDate, isPocketData } from "../src/lib/pocket.ts";
-import { allocatedBudget, cashFlow, dailySpendingAllowance, settlementSummary, unsettledExpenses, resizeSettlements, fixedDueDate, fixedTotal, foodBudgetSummary, emptyFinance, financeSummary, installmentDue, isFinance, monthSettings, planSummary, linkPlanExpenses, dailyBudgetStatus, payableSummary, resizeRepayments, changeSessionStart, installmentSummary, changeSessionRecordDate, settlementCarryover, linkFixedSaving, fixedSavingForMonth, completeFixedSaving, monthlyOutlook, fixedOutflowsForMonth, paymentOwnAmount, equalPaymentShares, validPaymentShares, settlementNetting, addSettlementPayable, recordNetSettlement, saveSettlementStatement, setPayableCompleted, removeSettlementPayable, completeNetSettlement, sessionSchedule, sessionForecast, expectedSessionTotal } from "../src/lib/finance.ts";
+import { allocatedBudget, cashFlow, dailySpendingAllowance, settlementSummary, unsettledExpenses, resizeSettlements, fixedDueDate, fixedTotal, foodBudgetSummary, emptyFinance, financeSummary, installmentDue, isFinance, monthSettings, planSummary, linkPlanExpenses, dailyBudgetStatus, payableSummary, resizeRepayments, changeSessionStart, installmentSummary, changeSessionRecordDate, settlementCarryover, linkFixedSaving, fixedSavingForMonth, completeFixedSaving, monthlyOutlook, fixedOutflowsForMonth, paymentOwnAmount, equalPaymentShares, validPaymentShares, settlementNetting, addSettlementPayable, recordNetSettlement, saveSettlementStatement, setPayableCompleted, removeSettlementPayable, completeNetSettlement, sessionSchedule, sessionForecast, expectedSessionTotal, sessionRecordDate, recordSession, homeFixedReminders } from "../src/lib/finance.ts";
 function markGroceries(value: ReturnType<typeof data>, ids: string[]) {
   for (const id of ids) {
     const expense = value.expenses.find((item) => item.id === id)!;
@@ -775,6 +775,43 @@ test("수강 일정 변경·장기 간격·여러 회차·불규칙 기록을 �
   assert.equal(isFinance(value.finance), false);
   value.finance!.fixedExpenses = [item];
   assert.equal(expectedSessionTotal(value, "2026-12-01", "2026-12-31", "2026-11-30"), 160000);
+});
+
+test("4회 수강을 마친 학원 결제 입력은 오늘 대신 12월 16일로 시작하고 중복 결제하지 않는다", () => {
+  const item={id:"class",date:"2026-11-18",amount:160000,memo:"학원",cadence:"sessions" as const,sessionsPerPayment:4,paymentDates:["2026-11-18"],sessionDates:["2026-11-18","2026-11-25","2026-12-02","2026-12-09"]};
+  assert.equal(sessionRecordDate(item,"paymentDates","2026-12-14"),"2026-12-16");
+  assert.equal(sessionRecordDate(item,"sessionDates","2026-12-14"),"2026-12-16");
+  const next=recordSession(item,"paymentDates","2026-12-16","2026-12-14");
+  assert.equal(next.paymentDates!.length,2);assert.equal(next.sessionDates!.length,4);
+  assert.deepEqual(recordSession(next,"paymentDates","2026-12-16","2026-12-14"),next);
+  const value=data();value.finance!.fixedExpenses=[item];const before=cashFlow(value,"2026-12","2026-12-14");
+  value.finance!.fixedExpenses=[next];const after=cashFlow(value,"2026-12","2026-12-14");
+  assert.equal(after.fixedCashMonth,before.fixedCashMonth);assert.equal(after.balance,before.balance);
+  assert.equal(after.expectedSessionsMonth,0);assert.ok(isFinance(value.finance));
+});
+
+test("수강 기록은 미래·시작일 이전·종료 이후를 거부하고 지나친 미기록 일정은 홈에 남는다", () => {
+  const item={id:"class",date:"2026-11-18",amount:160000,memo:"학원",cadence:"sessions" as const,sessionIntervalDays:7,endMonth:"2026-12",paymentDates:["2026-11-18"],sessionDates:["2026-11-18","2026-11-25"]};
+  assert.throws(()=>recordSession(item,"sessionDates","2026-12-16","2026-12-14"));
+  assert.throws(()=>recordSession(item,"sessionDates","2026-11-17","2026-12-14"));
+  assert.throws(()=>recordSession(item,"paymentDates","2027-01-01","2026-12-14"));
+  assert.equal(sessionRecordDate(item,"sessionDates","2026-12-14"),"2026-12-02");
+  const next=recordSession(item,"sessionDates","2026-12-02","2026-12-14");
+  assert.equal(sessionRecordDate(next,"sessionDates","2026-12-14"),"2026-12-09");
+  assert.deepEqual(recordSession(next,"sessionDates","2026-12-02","2026-12-14"),next);
+});
+
+test("홈의 수강·납입 일정은 완료한 청약을 숨기고 미완료 납입과 가까운 수강일만 보여준다", () => {
+  const finance=emptyFinance();
+  const saving={id:"saving",kind:"savings" as const,date:"2026-10-14",amount:100000,memo:"청약",method:"cash" as const,cadence:"monthly" as const};
+  const lesson={id:"class",date:"2026-11-18",amount:160000,memo:"학원",cadence:"sessions" as const,paymentDates:["2026-11-18"],sessionDates:["2026-11-18","2026-11-25","2026-12-02","2026-12-09"]};
+  finance.fixedExpenses=[saving,lesson,{...saving,id:"ended",endMonth:"2026-11"},{...saving,id:"later",date:"2026-12-30"}];
+  const reminders=homeFixedReminders(finance,"2026-12-14");
+  assert.deepEqual(reminders.map(({item,date,kind})=>[item.id,date,kind]),[["saving","2026-12-14","savings"],["class","2026-12-16","session"]]);
+  const paid=completeFixedSaving(finance,saving.id,"2026-12",{date:"2026-12-14",amount:100000});
+  assert.deepEqual(homeFixedReminders(paid,"2026-12-14").map(({item})=>item.id),["class"]);
+  const before=cashFlow({...data(),finance},"2026-12","2026-12-14"),after=cashFlow({...data(),finance:paid},"2026-12","2026-12-14");
+  assert.equal(before.balance,after.balance);assert.equal(after.savedMonth,100000);
 });
 
 

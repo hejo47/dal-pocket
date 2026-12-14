@@ -1,6 +1,7 @@
 "use client";
 
 import { FixedSavingPayment } from "@/components/pages/fixed-saving-payment";
+import { SessionRecordAction } from "@/components/pages/session-record-action";
 import { useState } from "react";
 import { SectionCard } from "@/components/ui/section-card";
 import { IconButton } from "@/components/ui/icon-button";
@@ -16,17 +17,14 @@ import { formatMoney, parseAmount, validAmount, shortDate, getPeriod, isDateKey 
 
 function SessionRecords({ item, month }: { item: FixedExpense; month: string }) {
   const pocket = usePocket();
-  const [date, setDate] = useState(pocket.today);
   const finance = financeOf(pocket.data);
   const [editingRecord, setEditingRecord] = useState<{ kind: "paymentDates" | "sessionDates"; index: number; originalDate: string } | null>(null);
   const [recordDate, setRecordDate] = useState("");
   const [recordError, setRecordError] = useState("");
-  const count = item.sessionsPerPayment ?? 4;
   const attended = item.sessionDates ?? [];
   const paid = item.paymentDates ?? [];
-  const remaining = paid.length * count - attended.length;
-  const validDate = date >= item.date && date <= pocket.today;
-  const startsInFuture = item.date > pocket.today;
+  const currentPayment = paid.map((date, index) => ({ date, index })).filter((entry) => entry.date <= pocket.today).sort((a, b) => b.date.localeCompare(a.date))[0];
+  const nextPayment = [...paid].filter((date) => date > pocket.today).sort()[0];
   const schedule = sessionSchedule(item, pocket.today);
   const expected = sessionForecast(item, month + "-01", getPeriod("monthly", 1, month + "-01").end, pocket.today);
   const editingFirst = editingRecord?.kind === "paymentDates" && editingRecord.index === 0 && editingRecord.originalDate === item.date;
@@ -41,16 +39,13 @@ function SessionRecords({ item, month }: { item: FixedExpense; month: string }) 
     pocket.saveFinance({ ...finance, fixedExpenses: (finance.fixedExpenses ?? []).map((entry) => entry.id === item.id ? { ...entry, ...patch } : entry) });
   }
   return <div className="flex min-w-0 flex-col gap-3 rounded-[var(--radius-ui)] bg-black-002 p-3">
-    <p className="text-sm">결제 {paid.length}회 · 수강 {attended.length}회 · 남은 {remaining}회</p>
-    <div className="flex items-center justify-between gap-2"><p className="text-xs leading-160">첫 결제일 · {shortDate(item.date)}</p><IconButton label="첫 결제일 수정" onClick={() => editRecord("paymentDates", 0)}><Pencil /></IconButton></div>
-    <FieldLabel htmlFor={"session-date-" + item.id}>새 수강·결제를 추가할 날짜</FieldLabel>
-    <DateField id={"session-date-" + item.id} disabled={startsInFuture} min={item.date} max={pocket.today} value={date} onValueChange={(value) => setDate(value)} />
-    {!validDate && <FieldHint>{date < item.date ? `첫 결제일(${shortDate(item.date)})부터 수강·결제를 기록할 수 있어요.` : "오늘까지의 날짜로 기록해주세요."}</FieldHint>}
-    <div className="flex flex-wrap gap-2"><PillButton variant="outline" size="sm" disabled={!validDate || remaining <= 0} onClick={() => update({ sessionDates: [...attended, date] })}>수강 1회 기록</PillButton><PillButton size="sm" disabled={!validDate} onClick={() => update({ paymentDates: [...paid, date] })}>다음 {count}회분 결제 기록</PillButton>{paid.length > 1 && (paid.length - 1) * count >= attended.length && <PillButton variant="outline" size="sm" onClick={() => update({ paymentDates: paid.slice(0, -1) })}>최근 결제 기록 취소</PillButton>}{attended.length > 0 && <PillButton variant="outline" size="sm" onClick={() => update({ sessionDates: attended.slice(0, -1) })}>최근 수강 취소</PillButton>}</div>
-    <FieldHint>남은 횟수와 관계없이 실제로 다음 회차를 결제했을 때 기록할 수 있어요.</FieldHint>
+    <div className="flex items-center justify-between gap-2"><p className="text-xs leading-160">이번 회차 결제일 · {currentPayment ? shortDate(currentPayment.date) : "결제 전"}</p>{currentPayment && <IconButton label="이번 회차 결제일 수정" onClick={() => editRecord("paymentDates", currentPayment.index)}><Pencil /></IconButton>}</div>
+    {nextPayment && <p className="text-xs text-black-030">다음 회차 결제일 · {shortDate(nextPayment)}</p>}
+    <div className="flex flex-wrap gap-2"><SessionRecordAction item={item} kind="sessionDates" /><SessionRecordAction item={item} kind="paymentDates" />{attended.length > 0 && <PillButton variant="outline" size="sm" onClick={() => update({ sessionDates: attended.slice(0, -1) })}>최근 수강 취소</PillButton>}</div>
+    {paid.length > 1 && (paid.length - 1) * (item.sessionsPerPayment ?? 4) >= attended.length && <PillButton variant="outline" size="sm" className="self-start" onClick={() => update({ paymentDates: paid.slice(0, -1) })}>최근 결제 기록 취소</PillButton>}
     <details><summary className="cursor-pointer py-2 text-xs">수강·결제 기록 보기·수정</summary>{(["paymentDates", "sessionDates"] as const).map((kind) => <div key={kind} className="flex flex-col gap-1"><p className="mt-2 text-xs font-semibold">{kind === "paymentDates" ? "결제 기록" : "수강 기록"}</p>{(item[kind] ?? []).map((record, index) => <div key={index} className="flex items-center justify-between gap-2 border-t border-black-010 py-1"><span className="text-xs">{shortDate(record)} · {index + 1}{kind === "paymentDates" ? "번째 결제" : "회 수강"}</span><IconButton label={`${kind === "paymentDates" ? "결제" : "수강"} ${index + 1}번째 날짜 수정`} onClick={() => editRecord(kind, index)}><Pencil /></IconButton></div>)}{!item[kind]?.length && <FieldHint>기록 없음</FieldHint>}</div>)}</details>
     {schedule.interval && schedule.next ? <div className="flex flex-col gap-1 text-xs leading-160"><p>{schedule.interval}일 간격 · 다음 수강 {shortDate(schedule.next)}</p><p>{expected.length ? `${Number(month.slice(5))}월 예상 재결제 ${expected.map(shortDate).join(", ")} · ${formatMoney(expected.length * item.amount)}원` : `${Number(month.slice(5))}월 예상 추가 결제 없음`}</p></div> : <FieldHint>수정 버튼에서 수강 간격과 다음 수강 예정일을 설정하면 예상 결제액을 계산해요.</FieldHint>}
-    <Dialog open={editingRecord !== null} onOpenChange={(open) => { if (!open) setEditingRecord(null); }}><DialogContent><DialogHeader><DialogTitle>{editingFirst ? "첫 결제일 수정" : editingRecord?.kind === "paymentDates" ? "결제 날짜 수정" : "수강 날짜 수정"}</DialogTitle><DialogDescription>기존 기록의 날짜만 변경합니다. 새 결제나 수강을 추가하지 않아요.</DialogDescription></DialogHeader>
+    <Dialog open={editingRecord !== null} onOpenChange={(open) => { if (!open) setEditingRecord(null); }}><DialogContent><DialogHeader><DialogTitle>{editingRecord?.kind === "paymentDates" ? "회차 결제일 수정" : "수강 날짜 수정"}</DialogTitle><DialogDescription>{item.memo}</DialogDescription></DialogHeader>
       <form className="pocket-dialog-scroll flex flex-col gap-3" onSubmit={(event) => {
         event.preventDefault();
         if (!editingRecord || !isDateKey(recordDate)) return;
@@ -59,10 +54,9 @@ function SessionRecords({ item, month }: { item: FixedExpense; month: string }) 
         try {
           const next = changeSessionRecordDate(item, editingRecord.kind, editingRecord.index, recordDate);
           pocket.saveFinance({ ...finance, fixedExpenses: (finance.fixedExpenses ?? []).map((entry) => entry.id === item.id ? next : entry) });
-          if (date < next.date || date > pocket.today) setDate(next.date > pocket.today ? pocket.today : next.date);
           setEditingRecord(null);
         } catch { setRecordError(editingFirst ? "이미 등록된 수강·다른 결제보다 뒤로 첫 결제일을 옮길 수 없어요." : "첫 결제일 또는 이후 날짜를 선택해주세요."); }
-      }}><FieldLabel htmlFor={`session-record-${item.id}`} required>날짜</FieldLabel><DateField id={`session-record-${item.id}`} required value={recordDate} min={editingFirst ? undefined : item.date} max={editingRecord?.kind === "sessionDates" ? pocket.today : undefined} onValueChange={(value) => { setRecordDate(value); setRecordError(""); }} />{editingFirst && <FieldHint>첫 결제일과 최초 결제 기록을 함께 변경합니다. 이후 수강·결제 기록은 유지합니다.</FieldHint>}<FieldError>{recordError}</FieldError><PillButton type="submit">날짜 수정 저장</PillButton></form>
+      }}><FieldLabel htmlFor={`session-record-${item.id}`} required>날짜</FieldLabel><DateField id={`session-record-${item.id}`} required value={recordDate} min={editingFirst ? undefined : item.date} max={editingRecord?.kind === "sessionDates" ? pocket.today : undefined} onValueChange={(value) => { setRecordDate(value); setRecordError(""); }} /><FieldError>{recordError}</FieldError><PillButton type="submit">날짜 수정 저장</PillButton></form>
     </DialogContent></Dialog>
   </div>;
 }
@@ -153,7 +147,7 @@ export function FixedExpenses({ month, kind }: { month: string; kind?: "utilitie
 
   return <SectionCard title={title} summary={utilities ? { label: "이달 공과금", amount: monthlyTotal } : undefined} expanded={expanded} onToggle={() => setExpanded(!expanded)} action={<IconButton label={activeForm === "" ? `${title} 등록 닫기` : `${title} 추가`} onClick={() => activeForm === "" ? setActiveForm(null) : openForm()}>{activeForm === "" ? <X /> : <Plus />}</IconButton>}>
     {activeForm === "" && form}
-    {items.length ? items.map((item) => { return <div key={item.id} className="flex min-w-0 flex-col gap-3 border-t border-black-010 py-3"><div className="flex items-center justify-between gap-3"><div className="flex min-w-0 flex-col gap-1"><p className="break-words text-sm">{item.memo}</p><p className="font-numbers text-sm">{utilities ? shortDate(item.date) : item.kind === "savings" ? "매월 저축" : item.cadence === "sessions" ? (item.sessionsPerPayment ?? 4) + "회분" : "매월"} <strong className="text-base font-semibold">{formatMoney(item.amount)}원</strong></p>{!utilities && <p className="text-xs leading-160 text-black-030">{item.date}부터 {item.cadence === "sessions" ? "수강 횟수로 관리" : item.endMonth ? item.endMonth + "까지" : "반복"} · 생활 예산 제외</p>}{!utilities && item.kind !== "savings" && item.cadence !== "sessions" && <p className="text-xs text-black-030">{fixedDueDate(item, month) ? month + " 카드 사용·현금 결제일: " + fixedDueDate(item, month) : month + "에는 적용되지 않음"}</p>}</div><div className="flex shrink-0 gap-1">
+    {items.length ? items.map((item) => { return <div key={item.id} className="flex min-w-0 flex-col gap-3 border-t border-black-010 py-3"><div className="flex items-center justify-between gap-3"><div className="flex min-w-0 flex-col gap-1"><p className="break-words text-sm">{item.memo}</p><p className="font-numbers text-sm">{utilities ? shortDate(item.date) : item.kind === "savings" ? "매월 저축" : item.cadence === "sessions" ? (item.sessionsPerPayment ?? 4) + "회분" : "매월"} <strong className="text-base font-semibold">{formatMoney(item.amount)}원</strong></p>{!utilities && item.cadence !== "sessions" && <p className="text-xs leading-160 text-black-030">{item.date}부터 {item.endMonth ? item.endMonth + "까지" : "반복"} · 생활 예산 제외</p>}{!utilities && item.kind !== "savings" && item.cadence !== "sessions" && <p className="text-xs text-black-030">{fixedDueDate(item, month) ? month + " 카드 사용·현금 결제일: " + fixedDueDate(item, month) : month + "에는 적용되지 않음"}</p>}</div><div className="flex shrink-0 gap-1">
       <PillButton type="button" variant="ghost" size="icon" aria-label={item.memo + " 수정"} title="수정" aria-expanded={activeForm === item.id} onClick={() => activeForm === item.id ? setActiveForm(null) : openForm(item)}><IconContainer><Pencil /></IconContainer></PillButton>
       <PillButton type="button" variant="ghost" size="icon" aria-label={item.memo + " 삭제"} title="삭제" onClick={() => {
         if (!window.confirm(item.memo + (utilities ? " 공과금을 삭제할까요?" : " 고정 내역을 삭제할까요?"))) return;

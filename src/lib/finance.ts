@@ -480,6 +480,32 @@ export function sessionSchedule(item: FixedExpense, asOf = todayInSeoul()) {
   if (next < minimum) next = offsetDate(next, Math.ceil((Date.parse(minimum) - Date.parse(next)) / 86400000 / interval) * interval);
   return { interval, next, remaining: Math.max(0, (item.paymentDates?.length ?? 0) * (item.sessionsPerPayment ?? 4) - (item.sessionDates ?? []).filter((date) => date <= asOf).length) };
 }
+export function sessionRecordDate(item: FixedExpense, kind: "paymentDates" | "sessionDates", asOf = todayInSeoul()) {
+  const schedule = sessionSchedule(item, asOf);
+  if (!schedule.interval || !schedule.next) return asOf;
+  if (kind === "paymentDates") return offsetDate(schedule.next, schedule.remaining * schedule.interval);
+  const last = [...(item.sessionDates ?? [])].filter((date) => date <= asOf).sort().at(-1);
+  return item.nextSessionDate && (!last || item.nextSessionDate > last) ? item.nextSessionDate : last ? offsetDate(last, schedule.interval) : item.date;
+}
+export function recordSession(item: FixedExpense, kind: "paymentDates" | "sessionDates", date: string, asOf = todayInSeoul()): FixedExpense {
+  if (item.cadence !== "sessions" || !isDateKey(date) || date < item.date || item.endMonth && date.slice(0, 7) > item.endMonth || kind === "sessionDates" && date > asOf) throw new Error("INVALID_SESSION_RECORD");
+  const dates = item[kind] ?? [];
+  if (dates.includes(date)) return item;
+  return { ...item, [kind]: [...dates, date].sort() };
+}
+export function homeFixedReminders(finance: Finance, today: string) {
+  const until = offsetDate(today, 7);
+  return (finance.fixedExpenses ?? []).flatMap<{ item: FixedExpense; date: string; kind: "savings" | "session" }>((item) => {
+    if (item.date > until || item.endMonth && item.endMonth < today.slice(0, 7)) return [];
+    if (item.kind === "savings") {
+      const date = fixedDueDate(item, today.slice(0, 7));
+      return date && date <= until && !fixedSavingForMonth(finance, item, today.slice(0, 7)) ? [{ item, date, kind: "savings" as const }] : [];
+    }
+    if (item.cadence !== "sessions" || !sessionSchedule(item, today).interval) return [];
+    const date = sessionRecordDate(item, "sessionDates", today);
+    return date <= until && (!item.endMonth || date.slice(0, 7) <= item.endMonth) ? [{ item, date, kind: "session" as const }] : [];
+  }).sort((a, b) => a.date.localeCompare(b.date));
+}
 export function sessionForecast(item: FixedExpense, start: string, end: string, asOf = todayInSeoul()) {
   if (item.cadence !== "sessions" || end < asOf) return [];
   const schedule = sessionSchedule(item, asOf);
