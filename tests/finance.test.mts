@@ -1294,3 +1294,56 @@ test("미래 시작 잔액에서 과거를 역산할 때 정산 수입과 선결
  const november=cashFlow(value,"2026-11","2026-12-14"),december=cashFlow(value,"2026-12","2026-12-14");
  assert.equal(november.balance,100000);assert.equal(december.balance,100000);assert.equal(december.cardPrepaymentMonth,20000);
 });
+
+test("청구 할인은 일반 카드·카드 고정비·할부 합계에서 한 번만 빼고 현금 잔액에 반영한다", () => {
+ const value=data(),finance=value.finance!;finance.openingDate="2026-12-01";finance.openingBalance=200000;
+ value.expenses=[{id:"card",date:"2026-11-05",amount:100000,category:"기타",memo:""}];
+ finance.payments.card={gross:100000,split:1,method:"card",settled:false,settledDate:"2026-11-05"};
+ finance.fixedExpenses=[{id:"fixed",date:"2026-11-10",amount:10000,method:"card",memo:"구독",endMonth:"2026-11"}];
+ finance.installments=[{id:"installment",date:"2026-12-01",amount:30000,months:3,memo:""}];
+ const before=cashFlow(value,"2026-12","2026-12-15");
+ finance.cardBillDiscounts={"2026-12":19736};
+ const flow=cashFlow(value,"2026-12","2026-12-15"),bill=cardBillSummary(value,"2026-12","2026-12-15");
+ assert.equal(bill.spending,100000);assert.equal(bill.fixed,10000);assert.equal(bill.installments,10000);assert.equal(bill.discount,19736);assert.equal(bill.total,100264);
+ assert.equal(flow.outflowMonth,before.outflowMonth-19736);assert.equal(flow.balance,before.balance+19736);
+ assert.equal(flow.incomeMonth,before.incomeMonth);assert.equal(flow.receivedMonth,before.receivedMonth);
+ assert.equal(flow.monthOpeningBalance+flow.incomeMonth+flow.receivedMonth-flow.outflowMonth-flow.savingsMonthTransfer,flow.balance);
+ assert.equal(cashFlow(value,"2027-01","2026-12-15").cardDiscountMonth,0);assert.ok(isPocketData(value));
+});
+
+test("다음 청구월 할인은 이번 달 현금을 늘리지 않고 이후 카드 출금에서 차감한다", () => {
+ const value=prepaidData();value.finance!.payments.card.settled=false;
+ const before=cashFlow(value,"2026-12","2026-12-15");value.finance!.cardBillDiscounts={"2027-01":10000};
+ const december=cashFlow(value,"2026-12","2026-12-15"),january=cashFlow(value,"2027-01","2026-12-15");
+ assert.equal(december.balance,before.balance);assert.equal(december.cardDiscountMonth,0);assert.equal(december.availableBalance,before.availableBalance+10000);
+ assert.equal(january.cardDiscountApplied,10000);assert.equal(january.outflowMonth,30000);assert.equal(january.balance,70000);
+ assert.equal(cardBillSummary(value,"2027-01","2026-12-15").total,30000);
+});
+
+test("청구 할인과 정산금 선결제를 같이 적용해도 카드값·현금을 두 번 빼지 않는다", () => {
+ const value=prepaidData(),finance=value.finance!;finance.settlementCardPrepaymentFrom="2026-12-01";finance.cardBillDiscounts={"2027-01":10000};
+ const december=cashFlow(value,"2026-12","2026-12-15"),january=cashFlow(value,"2027-01","2026-12-15"),bill=cardBillSummary(value,"2027-01","2026-12-15");
+ assert.equal(december.receivedMonth,20000);assert.equal(december.cardPrepaymentMonth,20000);assert.equal(december.balance,100000);
+ assert.equal(bill.discount,10000);assert.equal(bill.prepaid,20000);assert.equal(bill.total,10000);
+ assert.equal(january.outflowMonth,10000);assert.equal(january.balance,90000);assert.equal(january.monthOpeningBalance,december.balance);
+});
+
+test("청구액보다 큰 할인은 카드값을 음수로 만들지 않고 남는 선결제는 다음 달로 넘긴다", () => {
+ const value=prepaidData(),finance=value.finance!;finance.settlementCardPrepaymentFrom="2026-12-01";finance.cardBillDiscounts={"2027-01":50000};
+ value.expenses.push({id:"next",date:"2027-01-01",amount:30000,category:"기타",memo:""});finance.payments.next={gross:30000,split:1,method:"card",settled:false,settledDate:"2027-01-01"};
+ const january=cardBillSummary(value,"2027-01","2027-01-02"),february=cardBillSummary(value,"2027-02","2027-01-02");
+ assert.equal(january.discount,40000);assert.equal(january.prepaid,0);assert.equal(january.total,0);
+ assert.equal(february.discount,0);assert.equal(february.prepaid,20000);assert.equal(february.total,10000);
+ assert.equal(cashFlow(value,"2027-01","2027-01-02").balance,100000);assert.equal(cashFlow(value,"2027-02","2027-01-02").balance,90000);
+});
+
+test("미래 시작 잔액에서 과거로 역산할 때도 청구 할인 후 실제 출금액을 되돌린다", () => {
+ const value=prepaidData(),finance=value.finance!;finance.openingDate="2027-01-01";finance.openingBalance=100000;finance.payments.card.settled=false;value.expenses[0].date="2026-11-10";finance.cardBillDiscounts={"2026-12":10000};
+ assert.equal(cashFlow(value,"2026-11","2026-12-15").balance,130000);assert.equal(cashFlow(value,"2026-12","2026-12-15").balance,100000);
+});
+
+test("월별 청구 할인은 유효한 출금월과 음수가 아닌 정수 금액만 허용한다", () => {
+ const finance=emptyFinance();finance.cardBillDiscounts={"2026-12":19736};assert.ok(isFinance(finance));
+ for(const invalid of [{"2026-13":1000},{"2026-12-01":1000},{"2026-12":-1},{"2026-12":1.5},{"2026-12":1000000001},[],null]) assert.equal(isFinance({...finance,cardBillDiscounts:invalid}),false);
+ assert.ok(isFinance({...finance,cardBillDiscounts:{"2026-12":0}}));assert.ok(isFinance({...finance,cardBillDiscounts:{}}));
+});

@@ -21,7 +21,7 @@ import { FixedExpenseEditor } from "@/components/pages/fixed-expense-editor";
 import { CardBillDetails, cardUsageLabel } from "@/components/pages/card-bill-details";
 import { FinanceRegisterMenu, type FinanceRecordKind } from "@/components/pages/finance-register-menu";
 import { useSearchParams } from "next/navigation";
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
 import { usePocket } from "@/components/providers/pocket-provider";
 import { DateField, FieldLabel, FieldHint, TextField, SelectField } from "@/components/ui/form-field";
 import { RecordRemoveButton } from "@/components/ui/record-remove-button";
@@ -38,6 +38,7 @@ function FinanceView({ initialMonth }: { initialMonth: string }) {
  const [billingDay,setBillingDay] = useState(String(finance.billingDay)); const [closingDay,setClosingDay] = useState(String(finance.closingDay ?? 31)); const [billingOffset,setBillingOffset] = useState(String(finance.billingOffset ?? 1));
  const [registration, setRegistration] = useState<FinanceRecordKind | null>(null);
  const [settingsOpen, setSettingsOpen] = useState(false);
+ const [cardDiscount, setCardDiscount] = useState("");
  const [settlementPrepay, setSettlementPrepay] = useState(Boolean(finance.settlementCardPrepaymentFrom));
  const [prepayFrom, setPrepayFrom] = useState(finance.settlementCardPrepaymentFrom ?? pocket.today.slice(0, 7) + "-01");
  const flow = cashFlow(pocket.data,month,pocket.today);
@@ -46,9 +47,19 @@ function FinanceView({ initialMonth }: { initialMonth: string }) {
  const bill = cardBillSummary(pocket.data, month, pocket.today);
  const followingBill = cardBillSummary(pocket.data, followingMonth, pocket.today);
  function save(next: Finance) { pocket.saveFinance(next); }
+ function saveSettings(event: FormEvent<HTMLFormElement>) {
+   event.preventDefault();
+   const discount = Number(cardDiscount || 0);
+   if (!Number.isSafeInteger(discount) || discount < 0 || discount > 1_000_000_000) return;
+   const cardBillDiscounts = { ...finance.cardBillDiscounts };
+   if (discount > 0) cardBillDiscounts[month] = discount;
+   else delete cardBillDiscounts[month];
+   save({ ...finance, openingBalance: Number(balance), openingDate, billingDay: Number(billingDay), closingDay: Number(closingDay), billingOffset: Number(billingOffset), settlementCardPrepaymentFrom: settlementPrepay ? prepayFrom : undefined, cardBillDiscounts });
+   setSettingsOpen(false);
+ }
  function closeRegistration() { setRegistration(null); requestAnimationFrame(() => document.getElementById("finance-register")?.focus({ preventScroll: true })); }
  return <div className="flex w-full min-w-0 max-w-content flex-col gap-6">
-   <ScreenTitle title="지출 분석" subtitle="선택한 달의 수입과 지출" action={<IconButton label="현금·카드 설정" onClick={() => setSettingsOpen(true)}><Settings2 /></IconButton>} />
+   <ScreenTitle title="지출 분석" subtitle="선택한 달의 수입과 지출" action={<IconButton label="현금·카드 설정" onClick={() => { setCardDiscount(String(finance.cardBillDiscounts?.[month] ?? "")); setSettingsOpen(true); }}><Settings2 /></IconButton>} />
    <FinanceRegisterMenu onSelect={(kind) => { setDate(pocket.today.startsWith(month) ? pocket.today : month + "-01"); setAmount(""); setMemo(""); setRegistration(kind); }} onExpense={() => pocket.openEditor()} />
     <PeriodPicker date={month + "-01"} onChange={(date) => setMonth(date.slice(0, 7))} />
  <FinanceSummaryCard title="이달 소비" amount={outlook.consumed}>
@@ -94,7 +105,8 @@ function FinanceView({ initialMonth }: { initialMonth: string }) {
  <DebtRepayments month={month} key={`debt-${month}`} />
  <Dialog open={settingsOpen} onOpenChange={setSettingsOpen}>
  <DialogContent><DialogHeader><DialogTitle>현금·카드 설정</DialogTitle><DialogDescription>현금 잔액의 시작일과 카드 출금 기준을 설정해요.</DialogDescription></DialogHeader>
- <form className="pocket-dialog-scroll flex flex-col gap-3" onSubmit={(event)=>{event.preventDefault();save({...finance,openingBalance:Number(balance),openingDate,billingDay:Number(billingDay),closingDay:Number(closingDay),billingOffset:Number(billingOffset),settlementCardPrepaymentFrom:settlementPrepay ? prepayFrom : undefined});setSettingsOpen(false);}}>
+ <form className="pocket-dialog-scroll flex flex-col gap-3" onSubmit={saveSettings}>
+ <FieldLabel htmlFor="card-discount">{Number(month.slice(5))}월 청구 할인</FieldLabel><TextField id="card-discount" type="number" min={0} max={1000000000} value={cardDiscount} placeholder="0" onChange={(event) => setCardDiscount(event.target.value)} />
  <FieldLabel htmlFor="opening-date">현금 계산 시작일</FieldLabel><DateField id="opening-date" required value={openingDate} onValueChange={(value) => setOpeningDate(value)} /><FieldLabel htmlFor="opening-balance">시작일의 현금 잔액</FieldLabel><TextField id="opening-balance" type="number" min={-1000000000} max={1000000000} required value={balance} onChange={(event)=>setBalance(event.target.value)} />
  <FieldLabel htmlFor="closing-day">카드 이용 마감일 (말일은 31)</FieldLabel><TextField id="closing-day" type="number" required min={1} max={31} value={closingDay} onChange={(event)=>setClosingDay(event.target.value)} /><FieldLabel htmlFor="billing-offset">마감 월로부터 출금 월</FieldLabel><SelectField id="billing-offset" value={billingOffset} options={[{value:"0",label:"마감한 당월"},{value:"1",label:"다음 달"},{value:"2",label:"다다음 달"}]} onChange={(event)=>setBillingOffset(event.target.value)} /><FieldLabel htmlFor="billing-day">카드 결제일</FieldLabel><TextField id="billing-day" type="number" required min={1} max={31} value={billingDay} onChange={(event)=>setBillingDay(event.target.value)} /><FieldHint>예: 마감일 31 · 다음 달 · 결제일 15 → 전월 1일~말일 사용분이 이번 달 15일에 출금됩니다. 이 화면의 잔액은 월말까지 등록된 예정 수입·출금을 포함한 예상치입니다.</FieldHint><div className="flex items-center justify-between gap-3 border-t border-black-010 pt-3"><FieldLabel htmlFor="settlement-card-prepay">받은 정산금 바로 카드 납부</FieldLabel><Switch id="settlement-card-prepay" checked={settlementPrepay} onCheckedChange={setSettlementPrepay} /></div>{settlementPrepay && <><FieldLabel htmlFor="settlement-card-prepay-from" required>적용 시작일</FieldLabel><DateField id="settlement-card-prepay-from" required max={pocket.today} value={prepayFrom} onValueChange={setPrepayFrom} /></>}<PillButton type="submit">기준 저장</PillButton></form></DialogContent></Dialog>
  <Dialog open={registration === "income"} onOpenChange={(open) => { if (!open) closeRegistration(); }}>
